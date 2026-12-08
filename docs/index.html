@@ -1,0 +1,91 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="A short walkthrough of SciTech PDF Extractor: command-line extraction, a Codex handoff and source-based Markdown revision in the local reader.">
+    <meta name="theme-color" content="#165447">
+    <title>SciTech PDF Extractor · Watch the walkthrough</title>
+    <style>
+      * { box-sizing: border-box; }
+      :root { color-scheme: light; font-family: system-ui, sans-serif; color: #183b32; background: #f4f6ef; }
+      body { margin: 0; }
+      main { max-width: 1180px; margin: auto; padding: 48px 28px 32px; }
+      header { display: flex; align-items: center; justify-content: space-between; gap: 20px; flex-wrap: wrap; }
+      .brand { font-size: 18px; font-weight: 700; letter-spacing: -.4px; }
+      .tag { padding: 8px 13px; border: 1px solid #ceddd2; border-radius: 30px; font-size: 13px; }
+      h1 { font-size: clamp(32px, 5vw, 56px); line-height: 1.08; letter-spacing: -1.5px; margin: 36px 0 16px; max-width: 1000px; }
+      .lead { font-size: clamp(17px, 2vw, 21px); line-height: 1.5; color: #536a5d; max-width: 850px; margin: 0 0 28px; }
+      figure { margin: 0; }
+      video { display: block; width: 100%; aspect-ratio: 16 / 9; background: #132d25; border-radius: 12px; box-shadow: 0 16px 45px #183b321c; }
+      figcaption { font-size: 14px; line-height: 1.5; color: #5b6e61; margin: 15px 0; }
+      nav { display: flex; gap: 12px; flex-wrap: wrap; margin: 20px 0 28px; }
+      a { color: #165447; text-underline-offset: 3px; }
+      nav a, .chapter { display: inline-flex; align-items: center; gap: 10px; min-height: 42px; border: 1px solid #c2d5c7; border-radius: 7px; padding: 10px 15px; background: #fff; font-size: 15px; font-weight: 600; }
+      a:focus-visible, button:focus-visible, video:focus-visible { outline: 3px solid #397e61; outline-offset: 4px; }
+      .chapters { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+      .chapters article { padding: 20px; border-top: 1px solid #c8d8cb; }
+      h2 { margin: 0 0 10px; font-size: 20px; }
+      article p { color: #536a5d; font-size: 15px; line-height: 1.55; margin: 0 0 15px; }
+      .chapter { cursor: pointer; color: #165447; font-family: inherit; }
+      footer { border-top: 1px solid #c8d8cb; margin-top: 28px; padding-top: 22px; color: #5b6e61; font-size: 13px; line-height: 1.6; }
+      @media (max-width: 650px) { main { padding: 25px 18px; } .chapters { grid-template-columns: 1fr; gap: 0; } h1 { letter-spacing: -.8px; } }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <div class="brand">SciTech PDF Extractor</div>
+        <span class="tag">82 seconds · English captions · No audio</span>
+      </header>
+      <h1>Extract the paper.<br>Check it against the source.</h1>
+      <p class="lead">See command-line extraction, a real Codex handoff and Markdown revision beside the original PDF.</p>
+      <figure>
+        <video id="walkthrough" controls playsinline preload="metadata" poster="demo/poster.png" aria-describedby="video-description">
+          <source src="demo/walkthrough.mp4" type="video/mp4">
+          <track kind="captions" src="demo/walkthrough.en.vtt" srclang="en" label="English">
+          Your browser cannot play this video. <a href="demo/walkthrough.mp4">Download the MP4</a> or <a href="demo/transcript.md">read the transcript</a>.
+        </video>
+        <figcaption id="video-description">Recorded with a project-generated scientific paper. Extraction waits are shortened; the agent prompt and long run identifiers are abbreviated. The reader shows a real correction, undo and an alternative-engine choice.</figcaption>
+      </figure>
+      <nav aria-label="Video resources">
+        <a href="demo/walkthrough.mp4" download>Download MP4</a>
+        <a href="https://github.com/fabiocampolim-design/scitech-pdfextractor/blob/main/docs/demo/transcript.md">Read transcript and commands</a>
+        <a href="https://github.com/fabiocampolim-design/scitech-pdfextractor/blob/main/docs/LINUX_QUICKSTART.md">Linux quickstart</a>
+        <a href="https://github.com/fabiocampolim-design/scitech-pdfextractor">GitHub repository</a>
+      </nav>
+      <section class="chapters" aria-label="Walkthrough chapters">
+        <article>
+          <h2>01 · Command line</h2>
+          <p>Extract with MinerU and Marker. Keep the draft, the original readings and the source geometry together.</p>
+          <button class="chapter" data-time="5.8">Watch from 00:06</button>
+        </article>
+        <article>
+          <h2>02 · With an agent</h2>
+          <p>The shipped skill helps Codex verify a saved run and prepare a bounded handoff for review.</p>
+          <button class="chapter" data-time="18.7">Watch from 00:19</button>
+        </article>
+        <article>
+          <h2>03 · Check and edit</h2>
+          <p>Highlight the source, compare readings, edit LaTeX and undo a saved change. Section approval stays explicit.</p>
+          <button class="chapter" data-time="35.9">Watch from 00:36</button>
+        </article>
+      </section>
+      <footer>
+        The demonstration approves only the title section. The remaining sections stay pending; a reviewed ZIP requires approval of every section.<br>
+        Apache-2.0 · Generated fixture content · <a href="https://github.com/fabiocampolim-design/scitech-pdfextractor/blob/main/docs/demo/README.md">Recording notes</a>
+      </footer>
+    </main>
+    <script>
+      const video = document.getElementById('walkthrough');
+      document.querySelectorAll('[data-time]').forEach(button => {
+        button.addEventListener('click', () => {
+          video.currentTime = Number(button.dataset.time);
+          video.play().catch(() => {});
+          video.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        });
+      });
+    </script>
+  </body>
+</html>

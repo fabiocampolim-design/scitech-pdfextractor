@@ -1,0 +1,21 @@
+{
+  "project_version": "0.10.0",
+  "recorded_date": "2026-12-08",
+  "source_fixture": "tests/fixtures/pdf/F01_formulas.pdf",
+  "source_sha256": "17e8f830b506127e6d604d5087dac3ba74ee838f32df58515365b0b0bdd89189",
+  "extraction_engines": [
+    "mineru",
+    "marker"
+  ],
+  "extraction_wait_seconds": 141,
+  "agent": "Codex CLI 0.174.0",
+  "silent": true,
+  "captions": "English, burned in; separate WebVTT",
+  "terminal": "Actual extraction output replay, waiting shortened",
+  "agent_scene": "Actual response excerpt, prompt and run identifiers abbreviated",
+  "reader_scene": "Actual local HTML reader, pointer overlay",
+  "approved_sections": "Title only; remaining three sections pending",
+  "duration_seconds": 82.08,
+  "video_sha256": "21e42ba9ffc74c8d0bb06068370f3c0291d9f8dc6fd739ab8b4c30d5afc076b0",
+  "licence": "Apache-2.0"
+}

@@ -8,6 +8,13 @@ truth. Built for physics papers, textbook chapters and scans: LaTeX
 formulas, HTML tables with merged cells, OCR, extracted figures, and a
 sidecar that records where every block sat on its page.
 
+[![Watch the 82-second walkthrough: command-line extraction, a Codex handoff, and checking and editing Markdown beside the source PDF.](docs/demo/poster.png)](https://fabiocampolim-design.github.io/scitech-pdfextractor/)
+
+**[Watch the walkthrough](https://fabiocampolim-design.github.io/scitech-pdfextractor/)**
+— silent, with English captions. [Download MP4](docs/demo/walkthrough.mp4)
+or [read the transcript and commands](docs/demo/transcript.md).
+The demonstration uses a generated sample; extraction waits are shortened.
+
 **Feedback is highly appreciated** — especially reports of formulas that
 came out wrong, tables that lost cells, accents the repair did not catch,
 and timings on other hardware. Open an issue with the PDF page (if you may

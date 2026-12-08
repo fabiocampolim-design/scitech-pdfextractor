@@ -1,0 +1,61 @@
+WEBVTT
+
+1
+00:00:00.001 --> 00:00:05.717
+Extract a paper, prepare it with an agent, then check the reading against the PDF.
+
+2
+00:00:05.717 --> 00:00:10.506
+Choose MinerU and Marker to compare their equation readings.
+
+3
+00:00:10.506 --> 00:00:18.569
+This is the recorded extraction result. Model waits are shortened; paths are abbreviated.
+
+4
+00:00:18.569 --> 00:00:22.582
+The agent reads the shipped skill, verifies the saved run and prepares a human-review handoff.
+
+5
+00:00:22.582 --> 00:00:35.792
+Real Codex response: provenance and an uncertain equation stay visible. Approval stays with you.
+
+6
+00:00:35.792 --> 00:00:38.637
+Open the local HTML reader: the original PDF and rendered Markdown stay side by side.
+
+7
+00:00:38.637 --> 00:00:44.817
+After checking the title and author against the source, approve just that section.
+
+8
+00:00:44.817 --> 00:00:49.547
+Select an excerpt to highlight its original location. Here, equation (2) lost symbols.
+
+9
+00:00:49.547 --> 00:00:56.301
+Readings shows both engines. Check the bra-ket and the two-row vector against the source.
+
+10
+00:00:56.301 --> 00:01:01.634
+Press Enter to edit the LaTeX. The preview updates before you save.
+
+11
+00:01:01.634 --> 00:01:04.152
+Save the corrected reading. Your revision is retained inside this extraction run.
+
+12
+00:01:04.152 --> 00:01:09.501
+Ctrl+Z reverses a saved review change. Original engine readings remain available.
+
+13
+00:01:09.501 --> 00:01:13.038
+You can also select a source-checked alternative. An engine does not make the decision for you.
+
+14
+00:01:13.038 --> 00:01:17.364
+Draft export stays separate. Approve every section before exporting a reviewed Markdown-and-images ZIP.
+
+15
+00:01:17.364 --> 00:01:22.068
+Open the repository for the Linux quickstart, agent prompts and complete reader guide.
