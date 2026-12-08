@@ -26,6 +26,28 @@ tokenised numbers and a lost bra-ket: every one of those is now a test.
 
 ## Review a paper on Linux
 
+![Local reader with the original PDF on the left, extracted Markdown on the right, a highlighted equation, and section review controls.](docs/images/reader-overview.png)
+
+*The original PDF stays beside the rendered Markdown. Selecting an excerpt
+highlights its source region; the outline tracks approved sections and
+outstanding decisions. This example uses a generated fixture.*
+
+Reviewers can approve or defer sections, flag an excerpt for another engine,
+edit the Markdown, and add figure descriptions. Disputed numbers require an
+explicit choice. Move, delete and undo controls preserve the review history;
+draft and reviewed exports remain separate.
+
+<details>
+<summary>Compare engine readings before accepting a correction</summary>
+
+![Human review of a formula: the PDF remains visible while MinerU and Marker readings offer Keep this reading, Use this reading, and Edit reading controls.](docs/images/reader-human-review.png)
+
+The reviewer checks the source, keeps the current reading, chooses an
+alternative, or edits it. An unavailable automated check is shown separately
+from the reviewer's decision; agreement between engines does not approve text.
+
+</details>
+
 For commands you can run from another science project, workstation setup and ready-to-use agent prompts, see the [Linux quickstart](docs/LINUX_QUICKSTART.md).
 
 Open the local reader with the Markdown path printed by extraction. It shows
@@ -239,9 +261,14 @@ documents (MinerU chosen), a MinerU + Marker merge experiment (archived
 under `docs/experiments/ensemble`: it produced worse output than MinerU
 alone, and the audit of why became the fixture suite), then the unified
 repository, the suite, the post-processor and the round-trip checks in one
-day of sessions. Contributor roles (CRediT): conceptualisation, decisions,
-validation on real literature — the project maintainer; software, fixtures, tests,
-documentation — Claude (Anthropic), under the maintainer’s direction.
+day of sessions. Subsequent Linux maintenance, the whole-paper reader,
+permanent run storage, scoring fixes, resumable books and review retries were
+developed with OpenAI Codex and GPT models.
+
+Contributor roles (CRediT): conceptualisation, decisions and validation on
+real literature — the project maintainer; software, fixtures, tests and
+documentation — Claude (Anthropic) and Codex/GPT (OpenAI), under the
+maintainer’s direction.
 
 ## Licence
 

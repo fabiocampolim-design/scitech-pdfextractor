@@ -1,6 +1,9 @@
 # session and control-plane material, never published
 .remember/
 audits/
+# Independent checkout used for public GitHub history; kept inside this workspace.
+/public/
+.playwright-mcp/
 .claude/settings.local.json
 # python
 __pycache__/
