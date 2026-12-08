@@ -1,12 +1,15 @@
 # SciTech PDF Extractor
 
-Scientific-PDF to Markdown extraction that **measures itself**: a MinerU-based
-pipeline, a post-processor for the defects that can be fixed safely, a
-fixture suite of documents with known content that scores every step, and
-element-level round-trip checks that work on any paper without ground
-truth. Built for physics papers, textbook chapters and scans: LaTeX
-formulas, HTML tables with merged cells, OCR, extracted figures, and a
-sidecar that records where every block sat on its page.
+A local workflow for turning scientific PDFs into **Markdown you can check
+and revise against the source**. PDFEXTRACTOR brings together independent
+engine readings, conservative cleanup, source-linked retries and explicit
+review decisions. MinerU's CPU-capable `pipeline` backend is the default;
+Marker, Docling and PyMuPDF4LLM provide optional alternatives.
+
+Built for papers, textbook chapters and scans, the workflow retains LaTeX
+formulas, tables, figures and available source geometry alongside the draft.
+Generated fixtures and round-trip checks help locate defects and catch
+regressions. Scientific correctness still requires checking the source.
 
 [![Watch the 82-second walkthrough: command-line extraction, a Codex handoff, and checking and editing Markdown beside the source PDF.](docs/demo/poster.png)](https://fabiocampolim-design.github.io/scitech-pdfextractor/)
 
@@ -24,12 +27,67 @@ share it) and the `.blocks.json` sidecar.
 
 Reading the literature with an AI assistant only works if the assistant is
 reading the *right* text. Text-layer extraction can lose mathematical notation,
-table structure and reading order; available engines have different resource needs.
-This tool takes an extractor that runs on a laptop with a small (or no)
-GPU, wraps it, repairs what can be repaired, and — the part
-measures the result against generated fixtures. The fixture suite
-was born from checking real extractions by eye and finding split accents,
-tokenised numbers and a lost bra-ket: every one of those is now a test.
+table structure and reading order. Different engines lose different parts of
+the same document. A plausible-looking draft or agreement between engines
+does not establish that a sign, exponent, matrix row or table cell survived.
+
+This project keeps those uncertainties close to the source: retain the
+original readings, surface disagreements, inspect the relevant PDF region,
+and record the reviewer's correction. Its contribution is the integration
+of scientific comparison, human revision and traceable evidence. The fixture
+suite grew from inspecting real extractions and finding split accents,
+tokenised numbers and a lost bra-ket; those failures became regression cases.
+
+## How this compares to other tools
+
+The comparison below describes upstream features checked on **8 December
+2026**, rather than a new accuracy benchmark. MinerU, Marker, Docling and
+PyMuPDF4LLM are registered engines in this project; the other tools are
+related alternatives. Current upstream features may be newer than the
+versions in our [tested Linux configuration](docs/LINUX_CPU_TEST.md).
+
+| Tool | What it already provides | PDFEXTRACTOR's relationship and focus |
+|---|---|---|
+| [MinerU](https://mineru.atomgit.com/en/usage/webui.html) | Scientific extraction, formulas, tables and structured output; its current WebUI links PDF and Markdown previews. | Our default recognition backend. We add comparisons with independent engines, cleanup proposals and persistent review decisions with retained evidence. |
+| [Marker](https://github.com/datalab-to/marker/releases) | Conversion with equations, tables and images, optional LLM correction, and an interactive viewer with layout and reading-order overlays. | An optional independent reading. The reviewer can compare or edit a disputed expression while preserving both engines' original output. |
+| [Docling](https://github.com/docling-project/docling) | Local parsing of many formats, structured documents, layout, tables and formulas; it also reports [conversion confidence grades](https://docling-project.github.io/docling/concepts/confidence_scores/). | An optional layout and table reading; formula enrichment is off in our tested CPU configuration. Our workflow connects disagreements to source crops, retries and approval. |
+| [PyMuPDF4LLM](https://pymupdf.readthedocs.io/en/latest/pymupdf4llm/) | Lightweight extraction to Markdown, JSON and text, with layout analysis and no GPU requirement. | Powers our Quick text-layer route. Use it for a fast reading; use the additional comparison and review machinery when scientific details need inspection. |
+| [olmOCR](https://github.com/allenai/olmocr) | VLM-based document conversion covering equations, tables, scans and reading order, with its own evaluation suite. | A related recognition and evaluation project, currently outside our registry. PDFEXTRACTOR concentrates on retaining and reviewing individual documents and corrections. |
+| [Chunky](https://github.com/GiovanniPasq/chunky) | Multiple converters, linked PDF/Markdown navigation, deterministic cleanup, previews of LLM corrections, chunking and export for RAG preparation. | A close workflow comparison. Our emphasis is scientific disagreements, explicit section decisions, source-linked crop retries and verified book checkpoints. |
+| [Scribe OCR](https://github.com/scribeocr/scribeocr) | Proofreading and editing OCR overlaid on the original scan, including correction of imported OCR. | An established example of human OCR correction. Our focus is scientific Markdown, competing formula and table readings, and their review history. |
+
+The implemented contribution is how the following features work together:
+
+- **Scientific disagreements remain decisions.** Comparisons retain printed
+  quantities, signs, unit case, explicit powers of ten and English negation.
+  An unresolved numeric difference needs an explicit choice or edit before
+  its section can be approved.
+- **Retries retain their evidence.** A crop retry records its source
+  location, engine, raster settings and runtime/configuration and artifact
+  identities. Moving a formula's source region marks its previous displayed
+  check out of date.
+- **Revision stays attached to the document.** Selection, editing, section
+  approval, movement, deletion and undo preserve source associations and
+  the original engine readings. Draft and reviewed exports stay distinct.
+- **Book reuse is verified.** Completed parts are reused only when the
+  source, settings, runtime/configuration and artifact fingerprints match.
+  Assembly preserves original page coordinates and producer identities.
+
+PDF/Markdown viewers, multiple converters, human OCR correction and quality
+assessment all have precedents. [OmniDocBench](https://github.com/opendatalab/OmniDocBench)
+and [olmOCR-bench](https://github.com/allenai/olmocr#benchmark)
+already evaluate document parsing. Our generated fixtures and round-trip
+scores provide regression checks and diagnostics; they do not establish
+research novelty or certify a reading's correctness.
+
+The [recorded CPU comparison](docs/LINUX_CPU_TEST.md) illustrates why
+independent readings help: Marker 2.0.0 recovered all six tested display
+equations on both native and scanned inputs, while MinerU 3.4.5 recovered
+four. On the merged table, the positional cell scores were 1/16 for Marker
+and 16/16 for MinerU. These results cover five generated PDFs and specific
+settings. They do not establish general superiority over the tools above.
+A controlled study on held-out documents is still needed to measure whether
+this review workflow reduces correction time or remaining scientific errors.
 
 ## Review a paper on Linux
 
@@ -128,15 +186,16 @@ original PDF page numbers. [Books and page ranges](docs/USER_MANUAL.md#books-and
 The latest filename shortcut may cover only a selected range; read `page_ranges`
 in its run record. Ambiguous filenames use their permanent run paths.
 
-## What you get, as guarantees
+## What the workflow provides
 
 - **Markdown a reader can use**: `# ` headings, paragraphs, `$…$` / `$$…$$`
   LaTeX rewritten without the formula model's token spacing
   (`0 . 0 5 0 \mathrm { V }` → `0.050 \mathrm{V}`), HTML tables with
   `rowspan`/`colspan`, images in `<name>_assets/`.
-- **Position of every block**: `<name>.blocks.json` gives type, page and
-  bounding box (per-mille page coordinates) for each block, in reading
-  order. Markdown has no coordinates; the sidecar does.
+- **Source positions for MinerU blocks**: `<name>.blocks.json` gives type,
+  page and bounding box (per-mille page coordinates) in reading order.
+  Other engines can supply less geometry; uncertain locations stay visible
+  for review. Markdown has no coordinates; the sidecar does.
 - **Accents repaired** where the PDF's text layer split them (OT1 fonts):
   `Mart´ınez` → `Martínez`. Measured: 18 of 19 words on the OT1 fixture,
   up from 1 of 19 raw. A spacing tilde in `˜N observations` can mean
@@ -236,6 +295,10 @@ Papers and annotations stay outside the checkout, with authorship recorded.
 
 ## Roadmap
 
+- A controlled review study on held-out papers, scans and book sections:
+  compare raw extraction, cleanup, disagreement warnings and the full reader.
+  Measure warning precision/recall, reviewer time and scientific errors left
+  after review.
 - Element round trip: a layout-preserving reconstruction (every block
   re-rendered into its own bounding box, then compared in place, text and
   tables included) and a recogniser-consistency check for formulas, in

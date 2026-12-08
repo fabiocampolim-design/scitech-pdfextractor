@@ -12,30 +12,33 @@ measurements they cite are the ones in `tests/fixtures/report.json`.
 ## 1. The problem
 
 Reading scientific literature with an AI assistant only works if the
-assistant reads the *right* text. Text-layer dumps turn every formula into
-noise and every table into one cell, and return nothing on scans. The
-strong document parsers of 2026 (MinerU's VLM backends, PaddleOCR-VL,
-GLM-OCR, olmOCR, Marker's balanced mode) want a Linux machine with 8 GB of
-GPU memory or a cloud API that receives the document. The reference machine
-here is a Windows laptop with a 4 GB Pascal GPU that current PyTorch builds
-no longer target.
+assistant reads the *right* text. Text-layer extraction can lose mathematical
+notation and table structure, and returns nothing from image-only scans
+without OCR. Recognition engines have different hardware
+requirements and failure modes. The original work targeted a Windows laptop
+with a 4 GB Pascal GPU; the maintained workflow now targets Linux and has
+recorded CPU configurations for four independent engines.
 
-The gap this repository fills is narrow: an extractor that runs on such a
-machine, a repair layer for the defects that can be fixed without guessing,
-and — the part missing from every extractor we surveyed — **a number on the
-result**: fixtures of known content that score each step, and round-trip
-checks that work on any paper without ground truth.
+The contribution is the integration of scientific comparison, explicit human
+revision and traceable source evidence: keep competing readings, propose
+conservative repairs, inspect source regions and preserve review decisions.
+Generated fixtures and round-trip checks support regression detection and
+diagnosis. Quality metrics, benchmarks and review interfaces already exist
+elsewhere; their presence here does not establish research novelty or
+superior recognition. A controlled study of reviewer time and remaining
+scientific errors is still needed. The [README comparison](../README.md#how-this-compares-to-other-tools)
+records current upstream capabilities and the limits of our evidence.
 
 ### Prior art, and how this differs
 
 | Work | What it does | How this differs |
 |---|---|---|
-| MinerU (OpenDataLab) | the extractor we drive; `pipeline` backend is the only one that runs on CPU and Windows | we add the post-processor, the fixture suite, the sidecar contract and the round trips; we redistribute none of it |
-| Marker (Datalab) | best raw LaTeX on native PDFs; weights under a revenue-capped licence; CPU path needs a llama.cpp server | an optional second opinion in the engine registry, never the spine |
-| Docling (IBM) | strong tables and reading order; formula enrichment impractical on CPU here | a registry engine for tables and order; formulas stay MinerU's |
+| MinerU (OpenDataLab) | default recognition backend; our tested 3.4.5 configuration uses its CPU-capable `pipeline` | we add independent-engine comparison, cleanup proposals, review state and retained evidence; we redistribute none of it |
+| Marker (Datalab) | our tested 2.0.0 CPU configuration recovered all six display equations on the native and scanned formula fixtures, with substantial merged-table losses | an optional independent reading that the reviewer can choose; this small test does not establish general superiority |
+| Docling | independent layout, reading order and table parsing; formula enrichment is off in our tested CPU configuration | a registry alternative; its capabilities upstream extend beyond the settings we tested |
 | OmniDocBench, olmOCR-bench, CDM | benchmarks and metrics the field uses | we borrow their shapes (source ground truth, element render matching, pass/fail unit tests) at fixture scale, generated from LaTeX we wrote |
 | Nougat | evaluated against arXiv LaTeX sources | the same idea, applied as a shippable fixture suite instead of a corpus |
-| Mathpix, LlamaParse, Mistral OCR, Gemini | cloud parsers, good quality | they upload the document; one was caught altering numbers; out of scope by design |
+| Mathpix, LlamaParse, Mistral OCR, Gemini | examples of hosted document-parsing or model services | remote document submission is outside the maintained local workflow; no comparative accuracy claim is made here |
 
 ---
 
