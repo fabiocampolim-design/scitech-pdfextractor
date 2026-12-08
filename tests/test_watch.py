@@ -1,0 +1,75 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 PDFEXTRACTOR contributors
+"""scripts/watch_upstream.py, offline: the fetch is stubbed, the diff and the
+report are checked, a network failure exits 1 with a log line."""
+import sys
+import tempfile
+import unittest
+import urllib.error
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+import watch_upstream as w  # noqa: E402
+
+
+def fake_get(url):
+    if "/releases" in url:
+        return [{"tag_name": "3.4.5", "name": "MinerU 3.4.5", "published_at": "2026-08-20T00:00:00Z",
+                 "html_url": "https://example.invalid/r/3.4.5"}]
+    if "/issues" in url:
+        return [{"number": 1, "title": "formula spacing", "state": "open", "updated_at": "2026-08-30T00:00:00Z",
+                 "html_url": "https://example.invalid/i/1", "user": {"login": "someone"}},
+                {"number": 2, "title": "a pr", "state": "closed", "updated_at": "2026-08-29T00:00:00Z",
+                 "html_url": "https://example.invalid/p/2", "pull_request": {}}]
+    if "/commits/" in url:
+        return {"sha": "abcdef1234567890", "commit": {"committer": {"date": "2026-08-31T00:00:00Z"}}}
+    if "pypi.org" in url:
+        return {"info": {"version": "3.4.5"}}
+    raise AssertionError(url)
+
+
+class WatchTests(unittest.TestCase):
+    def test_fetch_keeps_only_public_metadata(self):
+        st = w.fetch(fake_get)
+        self.assertEqual(st["head"]["sha"], "abcdef123456")
+        self.assertEqual(st["issues"][1]["kind"], "pr")
+        self.assertNotIn("user", st["issues"][0])          # no identities
+        self.assertEqual(st["pypi"]["mineru"], "3.4.5")
+
+    def test_diff_first_run_and_no_change(self):
+        st = w.fetch(fake_get)
+        first = w.diff(None, st)
+        self.assertTrue(first["first"])
+        again = w.diff(st, st)
+        self.assertFalse(again["head_moved"])
+        self.assertEqual(again["new_releases"], [])
+        self.assertEqual(again["changed_issues"], [])
+        self.assertEqual(again["pypi"], {})
+
+    def test_weekly_writes_report_and_state(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            rc = w.main(["--weekly", "--quiet", "--outdir", str(out), "--state-dir", str(out / ".state")], get=fake_get)
+            self.assertEqual(rc, 0)
+            reports = list(out.glob("*-W*.md"))
+            self.assertEqual(len(reports), 1)
+            text = reports[0].read_text(encoding="utf-8")
+            self.assertIn("3.4.5", text)
+            self.assertIn("Our open findings", text)
+            self.assertTrue((out / ".state" / "state.json").exists())
+            self.assertTrue(list((out / "logs").glob("watch-*.log")))
+
+    def test_network_failure_exits_one_and_logs(self):
+        def down(url):
+            raise urllib.error.URLError("no route")
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            rc = w.main(["--weekly", "--quiet", "--outdir", str(out), "--state-dir", str(out / ".state")], get=down)
+            self.assertEqual(rc, 1)
+            log = next((out / "logs").glob("watch-*.log")).read_text(encoding="utf-8")
+            self.assertIn("FAILED", log)
+
+
+if __name__ == "__main__":
+    unittest.main()

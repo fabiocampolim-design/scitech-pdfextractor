@@ -1,0 +1,5 @@
+# What the suite, the scorer and the round-trip tools need. The extractor
+# itself (MinerU) is installed separately by pipeline/setup.ps1 or
+# pipeline/environment.yml -- see docs/USER_MANUAL.md.
+pymupdf>=1.24
+numpy>=1.24

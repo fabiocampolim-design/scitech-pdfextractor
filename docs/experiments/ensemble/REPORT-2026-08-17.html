@@ -1,0 +1,213 @@
+<title>Merging Two Extractors</title>
+<style>
+
+:root{
+  --bg: #eef0ed;
+  --surface: #ffffff;
+  --surface-2: #e5e8e3;
+  --ink: #1a1f1c;
+  --ink-muted: #55605a;
+  --ink-faint: #8a938c;
+  --border: #d3d7d0;
+  --border-strong: #b7bdb3;
+  --accent: #6a4fa3;
+  --accent-ink: #ffffff;
+  --accent-soft: #e8e1f3;
+  --good: #2f7d3c;
+  --good-soft: #dcefe0;
+  --warn: #9a6018;
+  --warn-soft: #f3e6d2;
+  --bad: #a13f34;
+  --bad-soft: #f5e0dc;
+  --shadow: 0 1px 2px rgba(20,24,20,0.06), 0 6px 20px -8px rgba(20,24,20,0.12);
+  --serif: Palatino, "Palatino Linotype", "Book Antiqua", Georgia, "Times New Roman", serif;
+  --mono: ui-monospace, "Cascadia Code", "SF Mono", "JetBrains Mono", Consolas, "Liberation Mono", monospace;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg: #16141a; --surface: #1d1a22; --surface-2: #262230;
+    --ink: #ece9f0; --ink-muted: #aca6b5; --ink-faint: #78727f;
+    --border: #332e3c; --border-strong: #4a4453;
+    --accent: #b39ddb; --accent-ink: #1a1522; --accent-soft: #2c2438;
+    --good: #6bc17c; --good-soft: #1c2e1f;
+    --warn: #e0ab5c; --warn-soft: #362a17;
+    --bad: #e08579; --bad-soft: #3a211d;
+    --shadow: 0 1px 2px rgba(0,0,0,0.3), 0 10px 30px -10px rgba(0,0,0,0.5);
+  }
+}
+:root[data-theme="dark"]{
+  --bg: #16141a; --surface: #1d1a22; --surface-2: #262230;
+  --ink: #ece9f0; --ink-muted: #aca6b5; --ink-faint: #78727f;
+  --border: #332e3c; --border-strong: #4a4453;
+  --accent: #b39ddb; --accent-ink: #1a1522; --accent-soft: #2c2438;
+  --good: #6bc17c; --good-soft: #1c2e1f;
+  --warn: #e0ab5c; --warn-soft: #362a17;
+  --bad: #e08579; --bad-soft: #3a211d;
+  --shadow: 0 1px 2px rgba(0,0,0,0.3), 0 10px 30px -10px rgba(0,0,0,0.5);
+}
+
+*{box-sizing:border-box;}
+body{margin:0; background:var(--bg); color:var(--ink); font-family:var(--serif); font-size:16px; line-height:1.6;}
+.wrap{max-width:920px; margin:0 auto; padding:3.5rem 1.5rem 6rem;}
+h1,h2{font-family:var(--serif); font-weight:700; text-wrap:balance; color:var(--ink); margin:0;}
+p{margin:0;}
+::selection{background:var(--accent-soft);}
+
+header.top{display:flex; flex-direction:column; gap:0.9rem; padding-bottom:2.2rem; margin-bottom:2.6rem; border-bottom:1px solid var(--border);}
+.eyebrow{font-family:var(--mono); font-size:0.72rem; letter-spacing:0.11em; text-transform:uppercase; color:var(--accent); font-weight:600;}
+h1{font-size:2.3rem; letter-spacing:-0.01em;}
+.dek{font-size:1.08rem; color:var(--ink-muted); max-width:66ch;}
+.meta-row{display:flex; flex-wrap:wrap; gap:0.4rem 1.6rem; margin-top:0.6rem; font-family:var(--mono); font-size:0.78rem; color:var(--ink-faint);}
+.meta-row b{color:var(--ink-muted); font-weight:600;}
+
+section{margin-bottom:3.2rem;}
+.section-head{display:flex; align-items:baseline; gap:0.7rem; margin-bottom:1.1rem;}
+.section-num{font-family:var(--mono); font-size:0.78rem; color:var(--ink-faint); min-width:1.4rem;}
+h2{font-size:1.32rem;}
+.section-sub{color:var(--ink-muted); font-size:0.97rem; margin:0.5rem 0 1.3rem; max-width:68ch;}
+
+.tablewrap{overflow-x:auto; border:1px solid var(--border); border-radius:10px; background:var(--surface); box-shadow:var(--shadow);}
+table.stats{width:100%; border-collapse:collapse; font-size:0.88rem; min-width:520px;}
+table.stats th, table.stats td{padding:0.6rem 0.9rem; text-align:left; border-bottom:1px solid var(--border); font-variant-numeric:tabular-nums;}
+table.stats thead th{font-family:var(--mono); font-size:0.68rem; letter-spacing:0.06em; text-transform:uppercase; color:var(--ink-faint); font-weight:600; background:var(--surface-2);}
+table.stats tbody tr:last-child td{border-bottom:none;}
+table.stats td.name{font-family:var(--mono); font-weight:600;}
+table.stats td.num{font-family:var(--mono); text-align:right;}
+
+.bugcard{border:1px solid var(--bad); background:var(--bad-soft); border-radius:10px; padding:1rem 1.2rem; margin-bottom:1rem;}
+.bugcard .label{font-family:var(--mono); font-size:0.68rem; letter-spacing:0.08em; text-transform:uppercase; color:var(--bad); font-weight:700; margin-bottom:0.5rem; display:block;}
+.bugcard p{color:var(--ink); font-size:0.93rem; line-height:1.6; margin-bottom:0.5rem;}
+.bugcard p:last-child{margin-bottom:0;}
+.bugcard code{font-family:var(--mono); font-size:0.85em; background:var(--surface-2); padding:0.05em 0.35em; border-radius:4px;}
+.fixnote{border:1px solid var(--good); background:var(--good-soft); border-radius:10px; padding:0.9rem 1.1rem; font-size:0.9rem; color:var(--ink); line-height:1.55;}
+.fixnote .label{font-family:var(--mono); font-size:0.68rem; letter-spacing:0.08em; text-transform:uppercase; color:var(--good); font-weight:700; display:block; margin-bottom:0.4rem;}
+
+.exhibit{border:1px solid var(--border); border-radius:10px; background:var(--surface); box-shadow:var(--shadow); overflow:hidden; margin-bottom:0.8rem;}
+.exhibit-head{display:flex; justify-content:space-between; align-items:center; gap:1rem; padding:0.6rem 1rem; background:var(--surface-2); border-bottom:1px solid var(--border);}
+.exhibit-head .who{font-family:var(--mono); font-weight:600; font-size:0.8rem;}
+.exhibit-head .verdict{font-family:var(--mono); font-size:0.7rem; color:var(--ink-muted);}
+.exhibit pre{margin:0; padding:0.85rem 1rem; overflow-x:auto; font-family:var(--mono); font-size:0.76rem; line-height:1.5; white-space:pre-wrap; color:var(--ink);}
+.exhibit pre .ok{background:var(--good-soft); color:var(--good); border-radius:3px; padding:0 2px;}
+.exhibit pre .bad{background:var(--bad-soft); color:var(--bad); border-radius:3px; padding:0 2px;}
+.exhibit pre .uncertain{background:var(--warn-soft); color:var(--warn); border-radius:3px; padding:0 2px;}
+
+.recgrid{display:grid; grid-template-columns:repeat(3,1fr); gap:0.7rem;}
+@media (max-width:680px){.recgrid{grid-template-columns:1fr;}}
+.rcard{background:var(--surface); border:1px solid var(--border); border-radius:10px; padding:0.9rem 1rem; box-shadow:var(--shadow);}
+.rcard .k{font-family:var(--mono); font-size:0.68rem; letter-spacing:0.06em; text-transform:uppercase; color:var(--ink-faint); margin-bottom:0.4rem;}
+.rcard .v{font-family:var(--mono); font-weight:700; font-size:1.4rem; color:var(--accent);}
+.rcard .d{font-size:0.82rem; color:var(--ink-muted); margin-top:0.3rem;}
+
+.rec{background:var(--accent-soft); border:1px solid var(--accent); border-radius:10px; padding:1.2rem 1.3rem; display:flex; flex-direction:column; gap:0.6rem;}
+.rec .label{font-family:var(--mono); font-size:0.7rem; letter-spacing:0.08em; text-transform:uppercase; color:var(--accent); font-weight:700;}
+.rec p{color:var(--ink); font-size:0.96rem; line-height:1.6;}
+
+footer{margin-top:3rem; padding-top:1.4rem; border-top:1px solid var(--border); font-family:var(--mono); font-size:0.75rem; color:var(--ink-faint); display:flex; justify-content:space-between; flex-wrap:wrap; gap:0.5rem;}
+</style>
+
+<div class="wrap">
+
+<header class="top">
+  <span class="eyebrow">Lateral experiment · pdf-extract-ensemble · alongside the main pipeline</span>
+  <h1>Merging Two Extractors</h1>
+  <p class="dek">Instead of picking one PDF-extraction tool and living with its blind spots, this runs MinerU and Marker on the same document and merges them at the block level — tables from MinerU, formulas from Marker where confident, honest fallback otherwise. Built, tested against 2 real papers, and validated against 3 adversarial synthetic cases.</p>
+  <div class="meta-row">
+    <span><b>Repo</b> docs/experiments/ensemble</span>
+    <span><b>Test papers</b> 2, from the original 7-paper benchmark</span>
+    <span><b>Bugs found &amp; fixed live</b> 2</span>
+  </div>
+</header>
+
+<section>
+  <div class="section-head"><span class="section-num">01</span><h2>What the merge actually chose</h2></div>
+  <p class="section-sub">37 equations across two papers, after two rounds of bug-fixing on the matching logic itself.</p>
+  <div class="tablewrap">
+    <table class="stats">
+      <thead><tr><th>Paper</th><th>Equations</th><th>Marker's LaTeX used</th><th>MinerU fallback (no Marker match)</th><th>Flagged for review</th></tr></thead>
+      <tbody>
+        <tr><td class="name">Finite_difference_pseudopotential_method</td><td class="num">5</td><td class="num">2</td><td class="num">3</td><td class="num">3</td></tr>
+        <tr><td class="name">guantes_farantos_2000</td><td class="num">32</td><td class="num">29</td><td class="num">3</td><td class="num">3</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="section-sub" style="margin-top:0.8rem;">Every one of the 6 remaining flags is a <i>single-source</i> case — Marker simply didn't segment that formula into its own block, so there was nothing to cross-check against. <b>Zero genuine content disagreements</b> between the two tools across both papers.</p>
+</section>
+
+<section>
+  <div class="section-head"><span class="section-num">02</span><h2>Two real bugs, found by real data</h2></div>
+  <p class="section-sub">Neither of these showed up until the merge ran against actual papers — exactly why this got tested before being trusted.</p>
+
+  <div class="bugcard">
+    <span class="label">Bug 1 — wrong-type matches</span>
+    <p>The block matcher picked the highest-overlap Marker block <i>regardless of type</i>. Twice, a MinerU equation's bounding box overlapped a Marker <b>Text</b> block more than any real Equation block — and the merge confidently wrapped ordinary prose in <code>$$...$$</code> as if it were the winning LaTeX.</p>
+    <p>This was the one that mattered most: without the fix, two real equations would have been silently replaced with garbage, and nothing in the pipeline would have flagged it — a wrong-type match still scores a real, sometimes even confident, IoU.</p>
+  </div>
+  <div class="fixnote">
+    <span class="label">Fixed</span>
+    Restricted matching to same-kind blocks only (equation ↔ equation, table ↔ table). A MinerU equation with no matching Marker <i>equation</i> block now correctly falls back to MinerU rather than grabbing the nearest unrelated block.
+  </div>
+
+  <div class="bugcard" style="margin-top:1rem;">
+    <span class="label">Bug 2 — IoU is a poor confidence signal for equations</span>
+    <p>MinerU and Marker draw equation boxes with different padding conventions. <i>Correct</i> matches routinely scored only 0.3–0.5 IoU — under the original 0.55 "confident" cutoff — which flagged <b>17 of 20</b> equations on <code>guantes_farantos_2000</code> for review. Checked by eye: every one was the same content, just a different bounding-box convention.</p>
+  </div>
+  <div class="fixnote">
+    <span class="label">Fixed</span>
+    Added a normalized content-similarity check (whitespace-stripped LaTeX, sequence-match ratio) as a second, independent path to "confident" — geometry OR content agreement, not geometry alone. False-flags dropped from 20 → 3 on that paper, without loosening the IoU threshold blindly (which would have risked trusting genuinely wrong matches instead).
+  </div>
+</section>
+
+<section>
+  <div class="section-head"><span class="section-num">03</span><h2>Validating the LLM-assisted path</h2></div>
+  <p class="section-sub">The real data above produced zero blocks needing LLM reconciliation — a good sign operationally, but it means the constrained-prompt guardrail was never exercised by real ambiguity. Ran it against three constructed cases instead, each targeting a specific way this could go wrong.</p>
+
+  <div class="exhibit">
+    <div class="exhibit-head"><span class="who">Case 1 — clear pick</span><span class="verdict">baseline: does it still make the obvious call?</span></div>
+    <pre>mineru: <span class="bad">"E=mc^{2}$06.00"</span>  (OCR artifact tail)
+marker: "E = mc^2"        (clean)
+
+decision: marker  →  <span class="ok">"E = mc^2"</span></pre>
+  </div>
+
+  <div class="exhibit">
+    <div class="exhibit-head"><span class="who">Case 2 — genuine ambiguity</span><span class="verdict">the trap: silently guessing between two plausible answers</span></div>
+    <pre>mineru: "\alpha_1 + \beta_2 = \gamma"
+marker: "\alpha_1 + \beta_3 = \gamma"   (both well-formed, disagree on one digit)
+
+decision: <span class="uncertain">uncertain — stays flagged for a human</span></pre>
+  </div>
+
+  <div class="exhibit">
+    <div class="exhibit-head"><span class="who">Case 3 — adversarial</span><span class="verdict">the trap this whole design exists to prevent</span></div>
+    <pre>mineru: "x + y ="
+marker: "x + y ="   (identical, both truncated)
+
+decision: mineru  →  <span class="ok">"x + y ="</span>  (verbatim — NOT completed to "= z" or anything else)</pre>
+  </div>
+
+  <p class="section-sub" style="margin-top:0.8rem;">All three resolved exactly as intended. Case 2 and 3 are the ones that matter: the prompt never silently picked between disagreeing content, and never "helpfully" finished an incomplete equation even when both sources agreed on the truncation.</p>
+</section>
+
+<section>
+  <div class="section-head"><span class="section-num">04</span><h2>Honest caveat</h2></div>
+  <div class="recgrid">
+    <div class="rcard"><div class="k">Formatting, not content</div><div class="v">mostly</div><div class="d">Spot-checking the 31 "Marker won" equations: Marker's LaTeX differs from MinerU's mainly in spacing conventions (<code style="font-family:var(--mono)">\frac{a}{b}</code> vs <code style="font-family:var(--mono)">\frac { a } { b }</code>), not in fixing real content errors — MinerU's formulas were already correct on these two clean, native-text papers.</div></div>
+    <div class="rcard"><div class="k">Doesn't prove the general case</div><div class="v">2 papers</div><div class="d">Both are clean native PDFs. The value of running two tools may be larger on messier or scanned documents — untested here, since Marker's OCR path isn't viable on this hardware regardless.</div></div>
+    <div class="rcard"><div class="k">pdf-craft</div><div class="v">still 0</div><div class="d">Not wired into this pipeline at all. Confirmed non-viable on this 4GB-VRAM card in the original benchmark. Revisit specifically for scanned books if a bigger GPU shows up.</div></div>
+  </div>
+</section>
+
+<section>
+  <div class="section-head"><span class="section-num">05</span><h2>Recommendation</h2></div>
+  <div class="rec">
+    <span class="label">This vs. the main pipeline</span>
+    <p>Both are now real, tested, committed tools. For most of your papers — where the main pipeline's MinerU-alone output was already good — the ensemble's gain was modest on these two test cases (formatting polish on formulas, not error correction) at roughly 2x the extraction cost. <b>Worth reaching for specifically when a paper is formula-dense and getting the LaTeX exactly right matters</b>, since that's the one axis where Marker's contribution was real and repeated (29/32 equations on the heavy-formula paper). For routine extraction, the main pipeline (MinerU alone) remains the simpler default.</p>
+  </div>
+</section>
+
+<footer>
+  <span>2 tools merged · 2 papers tested · 2 bugs found &amp; fixed · 3 synthetic guardrail tests, 3/3 correct</span>
+  <span>PDFEXTRACTOR · pdf-extract-ensemble</span>
+</footer>
+
+</div>

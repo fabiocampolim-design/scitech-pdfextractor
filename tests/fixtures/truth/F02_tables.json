@@ -1,0 +1,112 @@
+{
+ "id": "F02_tables",
+ "title": "Tables With Merged Headers and Numeric Cells",
+ "author": "Fixture Author",
+ "sections": [
+  "Notation",
+  "Timings",
+  "Merged headers"
+ ],
+ "paragraphs": [
+  "Table 1 lists the symbols used for the communication pattern of a sparse matrix-vector product.",
+  "Table 1: Symbols used in the communication model.",
+  "Table 2 gives the measured message counts; negative entries mark a reduction relative to the baseline.",
+  "Table 2: Message counts for three partitionings.",
+  "Table 3 has a two-level header: the first row spans two measurement columns, and the first column spans two rows.",
+  "Table 3: Two-level header with merged cells."
+ ],
+ "formulas": [],
+ "tables": [
+  {
+   "caption": "Symbols used in the communication model.",
+   "grid": [
+    [
+     "Symbol",
+     "Definition"
+    ],
+    [
+     "Rows(r)",
+     "Rows of the linear system stored on rank r"
+    ],
+    [
+     "Procs(r)",
+     "Processes to which rank r sends"
+    ],
+    [
+     "Data(r, t)",
+     "Vector indices that rank r sends to rank t"
+    ],
+    [
+     "Nodes(n)",
+     "Ranks located on node n"
+    ],
+    [
+     "Msgs(n, m)",
+     "Messages exchanged between nodes n and m"
+    ]
+   ]
+  },
+  {
+   "caption": "Message counts for three partitionings.",
+   "grid": [
+    [
+     "Scheme",
+     "Short",
+     "Long",
+     "Total"
+    ],
+    [
+     "Baseline",
+     "6.3e8",
+     "-1.8e7",
+     "6.1e8"
+    ],
+    [
+     "Node-aware",
+     "2.4e8",
+     "-9.5e6",
+     "2.3e8"
+    ],
+    [
+     "Two-level",
+     "1.1e8",
+     "-4.2e6",
+     "1.1e8"
+    ]
+   ]
+  },
+  {
+   "caption": "Two-level header with merged cells.",
+   "grid": [
+    [
+     "Sample",
+     "Measurement",
+     "Measurement",
+     "Unit"
+    ],
+    [
+     "Sample",
+     "min",
+     "max",
+     "Unit"
+    ],
+    [
+     "A",
+     "0.12",
+     "0.48",
+     "eV"
+    ],
+    [
+     "B",
+     "0.05",
+     "0.31",
+     "eV"
+    ]
+   ]
+  }
+ ],
+ "furniture": [],
+ "accented_words": [],
+ "figures": 0,
+ "font_encoding": "OT1"
+}

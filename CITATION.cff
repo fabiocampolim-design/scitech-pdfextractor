@@ -1,0 +1,24 @@
+cff-version: 1.2.0
+message: "If you use this pipeline or its fixture suite, please cite it as below, and cite MinerU itself (see NOTICE)."
+title: "SciTech PDF Extractor: scientific-PDF to Markdown extraction with a ground-truth fixture suite and element round-trip checks"
+type: software
+version: "0.10.0"
+date-released: "2026-09-04"
+license: Apache-2.0
+authors:
+  - name: "PDFEXTRACTOR contributors"
+keywords:
+  - PDF
+  - Markdown
+  - document parsing
+  - OCR
+  - LaTeX formulas
+  - scientific literature
+  - AI-agent skill
+references:
+  - type: software
+    title: "MinerU"
+    authors:
+      - name: "OpenDataLab"
+    url: https://github.com/opendatalab/MinerU
+    license: "MinerU Open Source License (Apache-2.0 based)"

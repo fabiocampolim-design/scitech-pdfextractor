@@ -1,0 +1,82 @@
+[
+    {
+        "type": "text",
+        "text": "Accented Names in the Default OT1 Encoding",
+        "text_level": 1,
+        "bbox": [
+            232,
+            125,
+            766,
+            148
+        ],
+        "page_idx": 0
+    },
+    {
+        "type": "text",
+        "text": "Jos´e Mart´ınez, Fran¸cois Lef\\`evre and Zo¨e M¨uller",
+        "bbox": [
+            295,
+            166,
+            700,
+            184
+        ],
+        "page_idx": 0
+    },
+    {
+        "type": "text",
+        "text": "1 Introduction",
+        "text_level": 2,
+        "bbox": [
+            98,
+            219,
+            289,
+            237
+        ],
+        "page_idx": 0
+    },
+    {
+        "type": "text",
+        "text": "The measurements of Mart´ınez and Lef\\`evre were repeated by M¨uller at the Instituto de F´ısica Te´orica and at the Universit´e de Gen\\`eve. Support came from the Ministerio de Ciencia e Innovaci´on and from the Conselho de Educa¸c˜ao. The Schr¨odinger equation was solved on a Gaußian grid with a spacing of 0.5 <sup>˚</sup>A near the Cˆote d’Azur station of Dr. ˇsim´ıc.",
+        "bbox": [
+            96,
+            250,
+            900,
+            310
+        ],
+        "page_idx": 0
+    },
+    {
+        "type": "text",
+        "text": "2 Method",
+        "text_level": 2,
+        "bbox": [
+            98,
+            333,
+            233,
+            351
+        ],
+        "page_idx": 0
+    },
+    {
+        "type": "text",
+        "text": "Each sample was cooled to 4.2 K and the Gr¨uneisen parameter was extracted from the thermal expansion; the P´eclet number stayed below 0.01.",
+        "bbox": [
+            96,
+            364,
+            900,
+            395
+        ],
+        "page_idx": 0
+    },
+    {
+        "type": "page_number",
+        "text": "1",
+        "bbox": [
+            493,
+            948,
+            503,
+            959
+        ],
+        "page_idx": 0
+    }
+]

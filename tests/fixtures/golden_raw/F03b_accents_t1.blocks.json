@@ -1,0 +1,82 @@
+[
+    {
+        "type": "text",
+        "text": "Accented Names in the T1 Encoding",
+        "text_level": 1,
+        "bbox": [
+            284,
+            125,
+            714,
+            148
+        ],
+        "page_idx": 0
+    },
+    {
+        "type": "text",
+        "text": "José Martínez, François Lefèvre and Zoë Müller",
+        "bbox": [
+            295,
+            166,
+            700,
+            183
+        ],
+        "page_idx": 0
+    },
+    {
+        "type": "text",
+        "text": "1 Introduction",
+        "text_level": 2,
+        "bbox": [
+            98,
+            219,
+            284,
+            237
+        ],
+        "page_idx": 0
+    },
+    {
+        "type": "text",
+        "text": "The measurements of Martínez and Lefèvre were repeated by Müller at the Instituto de Física Teórica and at the Université de Genève. Support came from the Ministerio de Ciencia e Innovación and from the Conselho de Educação. The Schrödinger equation was solved on a Gaußian grid with a spacing of 0.5 Å near the Côte d’Azur station of Dr. šimíc.",
+        "bbox": [
+            96,
+            250,
+            900,
+            310
+        ],
+        "page_idx": 0
+    },
+    {
+        "type": "text",
+        "text": "2 Method",
+        "text_level": 2,
+        "bbox": [
+            98,
+            333,
+            230,
+            351
+        ],
+        "page_idx": 0
+    },
+    {
+        "type": "text",
+        "text": "Each sample was cooled to 4.2 K and the Grüneisen parameter was extracted from the thermal expansion; the Péclet number stayed below 0.01.",
+        "bbox": [
+            96,
+            364,
+            900,
+            395
+        ],
+        "page_idx": 0
+    },
+    {
+        "type": "page_number",
+        "text": "1",
+        "bbox": [
+            493,
+            948,
+            503,
+            959
+        ],
+        "page_idx": 0
+    }
+]

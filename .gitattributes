@@ -1,0 +1,13 @@
+# Line endings: text files normalised to LF in the repo; PDFs are binary.
+* text=auto
+*.pdf binary
+*.png binary
+*.jpg binary
+# Generated Markdown snapshots retain the engine's two-space hard breaks.
+tests/fixtures/golden/*.md whitespace=-blank-at-eol
+tests/fixtures/golden_raw/*.md whitespace=-blank-at-eol
+# Vendored checker bodies must not be CRLF-converted on checkout
+tests/conformance.py text eol=lf
+tests/test_githubify_conformance.py text eol=lf
+# Keep upstream browser builds, font licenses and their original line endings reproducible.
+review_ui/vendor/** -text -whitespace

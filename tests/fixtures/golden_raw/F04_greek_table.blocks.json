@@ -1,0 +1,86 @@
+[
+    {
+        "type": "text",
+        "text": "Symmetry Classes: Greek Letters in a Dense Table",
+        "text_level": 1,
+        "bbox": [
+            207,
+            125,
+            789,
+            148
+        ],
+        "page_idx": 0
+    },
+    {
+        "type": "text",
+        "text": "Fixture Author",
+        "bbox": [
+            431,
+            166,
+            566,
+            183
+        ],
+        "page_idx": 0
+    },
+    {
+        "type": "text",
+        "text": "1 Classification",
+        "text_level": 2,
+        "bbox": [
+            98,
+            218,
+            295,
+            237
+        ],
+        "page_idx": 0
+    },
+    {
+        "type": "text",
+        "text": "The ten symmetry classes are labelled by the squares of time reversal $\\Theta ,$ , particle-hole $\\Xi$ and chiral symmetry Π;   \nan entry 0 means the symmetry is absent.",
+        "bbox": [
+            96,
+            250,
+            898,
+            281
+        ],
+        "page_idx": 0
+    },
+    {
+        "type": "table",
+        "img_path": "images/a5039dcd6d11a4866b4ae95c41aa3c7abe2a1f39085015808f09c45968b0f918.jpg",
+        "table_caption": [
+            "Table 1: Symmetry classes and their invariants."
+        ],
+        "table_footnote": [],
+        "table_body": "<table><tr><td>Class</td><td>Θ</td><td> $\\Xi$   $\\overline { { \\Pi } }$ </td><td> $\\mathrm { d } = 1$ </td><td> $\\overline { { \\mathrm { d } = 2 } }$ </td><td> $\\mathrm { d } = 3$ </td></tr><tr><td>A</td><td>0</td><td>0</td><td>0 0</td><td>Z</td><td>0</td></tr><tr><td>AIII</td><td>0</td><td>0 1</td><td>Z</td><td>0</td><td>Z</td></tr><tr><td>AI</td><td>1</td><td>0 0</td><td>0</td><td>0</td><td>0</td></tr><tr><td>BDI</td><td>1</td><td>1 1</td><td>Z</td><td>0</td><td>0</td></tr><tr><td>D</td><td>0</td><td>1 0</td><td> $\\mathbb { Z } _ { 2 }$ </td><td>Z</td><td>0</td></tr><tr><td>DIII</td><td>-1</td><td>1 1</td><td>Z2</td><td> $\\mathbb { Z } _ { 2 }$ </td><td>Z</td></tr><tr><td>AII</td><td>-1</td><td>0 0</td><td>0</td><td> $\\mathbb { Z } _ { 2 }$ </td><td>Z2</td></tr><tr><td>CII</td><td>-1</td><td>-1 1</td><td>Z</td><td>0</td><td>Z2</td></tr><tr><td>C</td><td>0</td><td>-1 0</td><td>0</td><td>Z</td><td>0</td></tr><tr><td>CI</td><td>1</td><td>-1 1</td><td>0</td><td>0</td><td>Z</td></tr></table>",
+        "bbox": [
+            331,
+            318,
+            668,
+            487
+        ],
+        "page_idx": 0
+    },
+    {
+        "type": "text",
+        "text": "Greek letters also appear inline: the gap $\\Delta ,$ the phase $\\phi ,$ the coupling $\\lambda$ and the combination $\\Xi \\Pi = \\Theta$",
+        "bbox": [
+            122,
+            502,
+            856,
+            518
+        ],
+        "page_idx": 0
+    },
+    {
+        "type": "page_number",
+        "text": "1",
+        "bbox": [
+            493,
+            948,
+            503,
+            959
+        ],
+        "page_idx": 0
+    }
+]

@@ -1,0 +1,110 @@
+# Engine registry -- data, not code (docs/DESIGN.md 2.7).
+#
+# tools/engines.py reads this file. An engine is selectable by its position
+# here (1, 2, 3, ...) or by its key; "0" or nothing means the default
+# engine; "all" means every engine that can run on this machine. Add an
+# engine by adding a table -- with its command line, its requirements and,
+# please, a measured benchmark -- and nothing else.
+#
+# Placeholders in `command` and `output`: {python} (the engine env's
+# interpreter), {python_bin} (its executable directory), {root} (this repository), {pdf}, {out} (output directory),
+# {stem} (PDF file name without extension), and any key of [paths].
+# `probe` must exit 0 when the engine is importable in its env.
+#
+# gpu_gb: GPU memory the engine needs to run at all (0 = runs on CPU);
+# gpu_optional_gb: memory that makes it faster. ocr: reads scans.
+# benchmark: measured on this project's fixtures / bench set on the
+# reference machine (README "Fixture scores"); date them.
+
+[paths]
+# conda root that holds the engine environments; "~" is expanded
+conda_root = "~/miniconda3"
+# Marker's CPU backend: a llama.cpp server binary. Empty = not recorded, so
+# Marker is unavailable (docs/DESIGN.md 3.2).
+llama_server = ""
+
+[[engines]]
+key = "mineru"
+name = "MinerU 3.x, pipeline backend, + post-processor"
+default = true
+env = "pdfextract"
+probe = ["{python}", "-c", "import mineru"]
+command = ["{python}", "{root}/pipeline/engine_adapter.py", "mineru", "{pdf}", "{out}"]
+output = "{out}/{stem}.md"
+sidecar = "{out}/{stem}.blocks.json"
+ocr = true
+gpu_gb = 0
+gpu_optional_gb = 1
+licence = "MinerU Open Source License (Apache-2.0 based); models PDF-Extract-Kit-1.0"
+notes = "The spine: layout, OCR, tables with rowspan/colspan, formulas (tokenised, rewritten by the post-processor), bbox sidecar. Windows + CPU capable."
+[engines.benchmark]
+date = "2026-09-02"
+machine = "Windows 10, 8 cores, CPU only"
+fixtures_formula_exact = 0.52
+fixtures_table_cells = 1.0
+fixtures_accents_after_postprocess = 0.95
+seconds_per_page_cpu = 60
+
+[[engines]]
+key = "quick"
+name = "pymupdf4llm text layer"
+env = "pdfextract"
+probe = ["{python}", "-c", "import pymupdf4llm"]
+command = ["{python}", "{root}/pipeline/engine_adapter.py", "quick", "{pdf}", "{out}"]
+output = "{out}/{stem}.md"
+ocr = false
+formulas = false
+gpu_gb = 0
+licence = "PyMuPDF AGPL-3.0 (or Artifex commercial)"
+notes = "The text layer verbatim: no OCR, no formula or table recognition, never invents. Seconds per document. The second opinion for numbers and author names on born-digital PDFs; empty on scans."
+[engines.benchmark]
+date = "2026-08-16"
+machine = "Windows 10, 8 cores"
+seconds_per_page_cpu = 0.2
+notes = "formulas as garbled text, tables as prose"
+
+[[engines]]
+key = "docling"
+name = "Docling 2.x, standard pipeline, no formula enricher"
+env = "pdfx-docling"
+probe = ["{python}", "-c", "import docling"]
+command = ["{python}", "-m", "docling.cli.main", "convert", "{pdf}", "--to", "md", "--output", "{out}",
+           "--pipeline", "standard", "--table-mode", "accurate", "--no-enrich-formula",
+           "--device", "cpu", "--document-timeout", "1800", "--abort-on-error"]
+output = "{out}/{stem}.md"
+ocr = true
+formulas = false
+gpu_gb = 0
+licence = "MIT (IBM)"
+notes = "Independent layout, reading order and tables; formulas stay undecoded (the CodeFormula enricher took > 29 min on a 4-page paper on this CPU, so it is off)."
+[engines.environment]
+# the layout stage calls torch.compile, which on Windows wants MSVC's cl.exe
+# and otherwise fails every page ("InvalidCxxCompiler", 2026-09-04)
+TORCH_COMPILE_DISABLE = "1"
+[engines.benchmark]
+date = "2026-09-01"
+machine = "Windows 10, 8 cores, CPU only"
+seconds_per_page_cpu = 40
+notes = "41 s - 3 m 41 s per 4-page paper in August without the enricher; 89 formulas undecoded on the 7-document set"
+
+[[engines]]
+key = "marker"
+name = "Marker 2.x, fast mode (Surya on llama.cpp, CPU)"
+env = "pdfx-marker"
+probe = ["{python}", "-c", "import marker"]
+requires = ["llama_server"]
+command = ["{python_bin}/marker_single", "{pdf}", "--output_dir", "{out}",
+           "--output_format", "markdown", "--mode", "fast", "--paginate_output"]
+output = "{out}/{stem}/{stem}.md"
+ocr = true
+gpu_gb = 0
+gpu_optional_gb = 4
+licence = "Apache-2.0 code; weights AI Pubs Open RAIL-M (revenue-capped)"
+notes = "Best raw LaTeX on native PDFs in August. Needs a llama.cpp server for its VLM on CPU; unavailable until [paths].llama_server points at a recorded binary (docs/DESIGN.md 3.2). Balanced mode needs Docker/vLLM + GPU."
+[engines.environment]
+LLAMA_CPP_BINARY = "{llama_server}"
+[engines.benchmark]
+date = "2026-08-16"
+machine = "Windows 10, 8 cores, CPU only"
+seconds_per_page_cpu = 150
+notes = "cleanest formulas of the six tools on native PDFs; OCR path impractical here; 2026-09-01 re-run failed (server never healthy)"

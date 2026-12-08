@@ -1,0 +1,38 @@
+SciTech PDF Extractor (scientific-PDF to Markdown extraction pipeline)
+Copyright 2026 PDFEXTRACTOR contributors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+
+This project contains no source code of the extractors it drives and
+redistributes none of their model weights. Each is installed by you and is
+governed by its own terms:
+
+- MinerU (opendatalab/MinerU) -- "MinerU Open Source License", based on
+  Apache-2.0 with additional conditions; its layout, formula, OCR and table
+  models (opendatalab/PDF-Extract-Kit-1.0) are downloaded from Hugging Face or
+  ModelScope on first run under the terms published with them.
+- PyMuPDF and pymupdf4llm (Artifex) -- AGPL-3.0 (or a commercial licence from
+  Artifex), used through their public Python API for the --quick mode and the
+  round-trip tools.
+- Marker (datalab-to/marker), an optional registered engine and a dependency
+  of docs/experiments/ensemble -- code Apache-2.0; its Surya model weights carry a
+  modified AI Pubs Open RAIL-M licence (free for research, personal use and
+  small organisations; commercial use above the published thresholds needs a
+  licence from the authors).
+- pdflatex, xelatex and pandoc are invoked as external programs for the
+  fixture suite and the round-trip checks and are not distributed here.
+
+This project is independent and is not affiliated with, endorsed by or
+supported by OpenDataLab, the Shanghai AI Laboratory, Artifex, Datalab,
+IBM, the TeX Users Group or any other organisation whose software it calls;
+their names are used only to identify what the tool talks to.

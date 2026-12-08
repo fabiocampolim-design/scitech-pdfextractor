@@ -1,0 +1,28 @@
+# session and control-plane material, never published
+.remember/
+audits/
+.claude/settings.local.json
+# python
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+# benchmark: local paths and every output (documents are personal copies)
+bench/local.toml
+bench/out/
+# extraction outputs and fixture build products
+extracted/
+test_out/
+ensemble_out/
+tests/fixtures/build/
+tests/fixtures/out/
+tests/fixtures/.fixture-refresh-pending/
+*_install.log
+.DS_Store
+.githubify-rules
+.githubify-extra-scrub
+.githubify-scrub-allow
+docs/watch/.state/
+docs/watch/logs/
+docs/USER_MANUAL.html
+docs/USER_MANUAL.pdf

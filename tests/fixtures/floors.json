@@ -1,0 +1,72 @@
+{
+ "F01_formulas": {
+  "text_word_sim": 0.86,
+  "headings": 0.62,
+  "accents": 0.95,
+  "formula_sim": 0.67,
+  "formula_exact": 0.47,
+  "table_cells": 0.95,
+  "table_shape": 0.95,
+  "furniture_leaks_max": 0
+ },
+ "F01_formulas_scan": {
+  "text_word_sim": 0.86,
+  "headings": 0.95,
+  "accents": 0.95,
+  "formula_sim": 0.67,
+  "formula_exact": 0.47,
+  "table_cells": 0.95,
+  "table_shape": 0.95,
+  "furniture_leaks_max": 0
+ },
+ "F02_tables": {
+  "text_word_sim": 0.95,
+  "headings": 0.95,
+  "accents": 0.95,
+  "formula_sim": 0.95,
+  "formula_exact": 0.95,
+  "table_cells": 0.95,
+  "table_shape": 0.95,
+  "furniture_leaks_max": 0
+ },
+ "F03_accents_ot1": {
+  "text_word_sim": 0.93,
+  "headings": 0.95,
+  "accents": 0.9,
+  "formula_sim": 0.95,
+  "formula_exact": 0.95,
+  "table_cells": 0.95,
+  "table_shape": 0.95,
+  "furniture_leaks_max": 0
+ },
+ "F03b_accents_t1": {
+  "text_word_sim": 0.93,
+  "headings": 0.95,
+  "accents": 0.9,
+  "formula_sim": 0.95,
+  "formula_exact": 0.95,
+  "table_cells": 0.95,
+  "table_shape": 0.95,
+  "furniture_leaks_max": 0
+ },
+ "F04_greek_table": {
+  "text_word_sim": 0.86,
+  "headings": 0.95,
+  "accents": 0.95,
+  "formula_sim": 0.63,
+  "formula_exact": 0.38,
+  "table_cells": 0.34,
+  "table_shape": 0.0,
+  "furniture_leaks_max": 0
+ },
+ "F05_furniture_twocol": {
+  "text_word_sim": 0.92,
+  "headings": 0.95,
+  "accents": 0.95,
+  "formula_sim": 0.52,
+  "formula_exact": 0.35,
+  "table_cells": 0.95,
+  "table_shape": 0.95,
+  "furniture_leaks_max": 0
+ }
+}

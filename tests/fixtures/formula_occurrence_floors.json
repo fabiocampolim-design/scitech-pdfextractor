@@ -1,0 +1,30 @@
+{
+ "F01_formulas": {
+  "formula_sim": 0.6366,
+  "formula_exact": 0.5217
+ },
+ "F01_formulas_scan": {
+  "formula_sim": 0.6366,
+  "formula_exact": 0.5217
+ },
+ "F02_tables": {
+  "formula_sim": 1.0,
+  "formula_exact": 1.0
+ },
+ "F03_accents_ot1": {
+  "formula_sim": 1.0,
+  "formula_exact": 1.0
+ },
+ "F03b_accents_t1": {
+  "formula_sim": 1.0,
+  "formula_exact": 1.0
+ },
+ "F04_greek_table": {
+  "formula_sim": 0.6429,
+  "formula_exact": 0.4286
+ },
+ "F05_furniture_twocol": {
+  "formula_sim": 0.5053,
+  "formula_exact": 0.4
+ }
+}

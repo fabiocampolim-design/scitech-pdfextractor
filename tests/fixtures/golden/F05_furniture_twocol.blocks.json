@@ -1,0 +1,232 @@
+[
+    {
+        "type": "text",
+        "text": "Two-Column Layout With Running Headers, Footers and a Figure",
+        "text_level": 1,
+        "bbox": [
+            117,
+            111,
+            879,
+            136
+        ],
+        "page_idx": 0
+    },
+    {
+        "type": "text",
+        "text": "Fixture Author",
+        "bbox": [
+            431,
+            154,
+            566,
+            171
+        ],
+        "page_idx": 0
+    },
+    {
+        "type": "text",
+        "text": "1 Introduction",
+        "text_level": 2,
+        "bbox": [
+            98,
+            200,
+            287,
+            219
+        ],
+        "page_idx": 0
+    },
+    {
+        "type": "text",
+        "text": "Isolated electronic states appear when a magnetic field is applied to a ladder with diagonal cross links. A single electron inserted into such a system hops around and, with dissipation, settles into a ground state whose wave function is nonvanishing on all sites. When the field is present, phases appear that cause interference; in special cases the states do not difuse but bind to the ends of the chain.",
+        "bbox": [
+            96,
+            233,
+            493,
+            354
+        ],
+        "page_idx": 0
+    },
+    {
+        "type": "text",
+        "text": "These end states are a manifestation of the surface states discussed long ago. The treatment here is in terms of free fermions hopping on a fixed lattice; no four-fermion interactions are included, and the notation follows the lattice gauge literature so that the later connection to domain-wall fermions is direct.",
+        "bbox": [
+            96,
+            354,
+            495,
+            446
+        ],
+        "page_idx": 0
+    },
+    {
+        "type": "image",
+        "img_path": "F05_furniture_twocol_assets/86a041badf571d42da45dd73e80f0c0b7438b1eecfa6fa1f97b53d6c674733ff.jpg",
+        "image_caption": [
+            "Figure 1: The ladder geometry: two chains with diagonal cross links and a flux per plaquette."
+        ],
+        "image_footnote": [],
+        "bbox": [
+            178,
+            457,
+            413,
+            549
+        ],
+        "page_idx": 0
+    },
+    {
+        "type": "text",
+        "text": "2 Half a flux quantum",
+        "text_level": 2,
+        "bbox": [
+            96,
+            640,
+            375,
+            660
+        ],
+        "page_idx": 0
+    },
+    {
+        "type": "text",
+        "text": "A particularly interesting limit occurs for half a flux unit per plaquette, $\\theta = \\pi / 2$ . The cancellations are most dramatic when $M = 0$ and r = 1: all paths from a given site to any location two or more sites away cancel, so electrons cannot difuse through the system and every state has energy ±2K.",
+        "bbox": [
+            96,
+            672,
+            493,
+            763
+        ],
+        "page_idx": 0
+    },
+    {
+        "type": "equation",
+        "img_path": "F05_furniture_twocol_assets/cc048fe8726f8435f225e19cbe80384979b02c810ef01b802cf03dc428a926d6.jpg",
+        "text": "$$\n\\psi _ { 1 } = { \\binom { 1 } { i } } , \\qquad \\psi _ { n } = 0 \\quad ( n \\neq 1 )\\tag{1}\n$$",
+        "text_format": "latex",
+        "bbox": [
+            174,
+            776,
+            413,
+            810
+        ],
+        "page_idx": 0
+    },
+    {
+        "type": "text",
+        "text": "The electron cannot hop anywhere because every attempt interferes completely; it is locked onto the end of the chain, and a symmetric state binds to the other end. Rotating the system about the field axis interchanges the two, so they are degenerate, and a sign change of the lower chain maps the Hamiltonian to its negative, so both sit at zero energy.",
+        "bbox": [
+            96,
+            819,
+            495,
+            925
+        ],
+        "page_idx": 0
+    },
+    {
+        "type": "text",
+        "text": "3 Robustness",
+        "text_level": 2,
+        "bbox": [
+            503,
+            200,
+            679,
+            219
+        ],
+        "page_idx": 0
+    },
+    {
+        "type": "text",
+        "text": "Moving away from the special point broadens the bands and mixes the solitonic states, but by continuity the end states cannot suddenly disappear: they are robust under small variations of the parameters. In the longchain limit the symmetries pin them to zero energy; for finite length a mixing exponentially suppressed with the length drives them away from zero.",
+        "bbox": [
+            501,
+            232,
+            900,
+            339
+        ],
+        "page_idx": 0
+    },
+    {
+        "type": "text",
+        "text": "• hopping K along the chains",
+        "bbox": [
+            519,
+            351,
+            738,
+            367
+        ],
+        "page_idx": 0
+    },
+    {
+        "type": "text",
+        "text": "• diagonal hopping Kr",
+        "bbox": [
+            519,
+            376,
+            689,
+            392
+        ],
+        "page_idx": 0
+    },
+    {
+        "type": "text",
+        "text": "• vertical coupling M",
+        "bbox": [
+            519,
+            401,
+            681,
+            416
+        ],
+        "page_idx": 0
+    },
+    {
+        "type": "text",
+        "text": "This restriction weakens when the field strength varies: the left-right symmetry keeps the states degenerate but no longer at zero energy, and as the field is reduced they drift until pinched between the bands.",
+        "bbox": [
+            501,
+            429,
+            900,
+            491
+        ],
+        "page_idx": 0
+    },
+    {
+        "type": "header",
+        "text": "Journal of Fixture Physics 12, 345 (2026)",
+        "bbox": [
+            98,
+            30,
+            397,
+            46
+        ],
+        "page_idx": 0
+    },
+    {
+        "type": "header",
+        "text": "FIXTURE ET AL.",
+        "bbox": [
+            758,
+            30,
+            898,
+            45
+        ],
+        "page_idx": 0
+    },
+    {
+        "type": "footer",
+        "text": "Copyright 2026 Fixture Society.",
+        "bbox": [
+            356,
+            945,
+            583,
+            962
+        ],
+        "page_idx": 0
+    },
+    {
+        "type": "page_number",
+        "text": "Page 1",
+        "bbox": [
+            589,
+            946,
+            638,
+            962
+        ],
+        "page_idx": 0
+    }
+]

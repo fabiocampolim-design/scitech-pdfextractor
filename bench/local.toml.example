@@ -1,0 +1,5 @@
+# Copy to bench/local.toml (gitignored) and point it at your machine.
+# inputs: directory holding <id>.pdf for every id in manifest.toml
+# outputs: where engine outputs, comparisons and review pages go
+inputs = "~/pdfextractor-data/inputs"
+outputs = "~/pdfextractor-data/outputs"

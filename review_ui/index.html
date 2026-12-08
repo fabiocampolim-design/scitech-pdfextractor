@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'"
+    />
+    <title>Document review · PDFextract</title>
+    <link rel="stylesheet" href="/static/vendor/katex.min.css" />
+    <link rel="stylesheet" href="/static/reader.css" />
+    <script defer src="/static/vendor/markdown-it.min.js"></script>
+    <script defer src="/static/vendor/texmath.js"></script>
+    <script defer src="/static/vendor/purify.min.js"></script>
+    <script defer src="/static/vendor/katex.min.js"></script>
+    <script defer src="/static/vendor/auto-render.min.js"></script>
+    <script defer src="/static/reader.js"></script>
+  </head>
+  <body>
+    <header class="appbar">
+      <div class="wordmark">
+        <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>PDFextract
+      </div>
+      <span class="workspace-name">Document review</span>
+      <div class="push"></div>
+      <button id="undo-delete" class="quiet" title="Restore the last deleted excerpt" hidden>
+        <span data-icon="undo"></span>Undo delete
+      </button>
+      <button class="quiet help-link" id="help" title="Keyboard shortcuts" aria-label="Keyboard shortcuts">
+        <span data-icon="keyboard"></span>
+      </button>
+      <button id="export" class="accent">
+        <span data-icon="download"></span>Export<span data-icon="down"></span>
+      </button>
+    </header>
+    <main>
+      <div class="document-head">
+        <div class="identity">
+          <h1 id="title">Opening document…</h1>
+          <div class="document-meta" id="metadata"></div>
+        </div>
+        <div class="progress-area" aria-label="Review progress">
+          <div><span class="progress-label">Review progress</span><span id="progress-text"></span></div>
+          <progress id="progress" value="0" max="1" aria-label="Approved sections"></progress>
+        </div>
+      </div>
+      <div class="workbench">
+        <aside id="outline" aria-label="Document sections">
+          <div class="pane-head">
+            <span data-icon="outline"></span>
+            <h2>Sections</h2>
+            <span id="section-count" class="count"></span>
+            <button id="hide-outline" class="quiet outline-close" title="Hide sections" aria-label="Hide sections" aria-controls="outline">
+              <span data-icon="left"></span>
+            </button>
+          </div>
+          <nav id="section-list" aria-label="Sections"></nav>
+        </aside>
+        <section class="source pane" aria-labelledby="source-title">
+          <div class="pane-head">
+            <button
+              id="show-outline"
+              class="quiet outline-open"
+              title="Show sections"
+              aria-label="Show sections"
+              aria-controls="outline"
+              aria-expanded="false"
+            >
+              <span data-icon="outline"></span>
+            </button>
+            <span class="head-symbol" data-icon="page"></span>
+            <h2 id="source-title">Source PDF</h2>
+            <div class="push"></div>
+            <button
+              id="link-scroll"
+              class="quiet"
+              aria-label="Link reading scroll to PDF"
+              aria-pressed="true"
+              title="Follow reading scroll on the PDF"
+            >
+              <span data-icon="link"></span><span>Link scroll</span>
+            </button>
+            <button
+              id="mark"
+              class="quiet"
+              title="Mark a missing region"
+              aria-label="Mark a missing region"
+            >
+              <span data-icon="region"></span>
+            </button>
+            <a
+              class="icon-link"
+              href="/source.pdf"
+              target="_blank"
+              rel="noopener"
+              title="Open original PDF"
+              aria-label="Open original PDF"
+              ><span data-icon="external"></span
+            ></a>
+          </div>
+          <div id="drawing-guide" hidden>
+            <span></span
+            ><button id="coordinates" class="quiet" aria-label="Enter coordinates">Coordinates</button
+            ><button class="quiet" id="cancel-draw">Cancel</button>
+          </div>
+          <div id="source-location" hidden>
+            <span id="location-status" role="status"></span>
+            <button class="quiet" id="preceding-reading" hidden></button>
+            <button id="place-item" hidden>Place item</button>
+          </div>
+          <div id="pages" tabindex="0" aria-label="Source PDF pages"></div>
+          <div class="pane-foot source-foot">
+            <div class="page-nav">
+              <button class="quiet" id="prev-page" aria-label="Previous PDF page">
+                <span data-icon="left"></span></button
+              ><label
+                >Page
+                <input
+                  type="number"
+                  min="1"
+                  value="1"
+                  id="page-number"
+                  aria-label="PDF page number" /></label
+              ><span id="page-total"></span
+              ><button class="quiet" id="next-page" aria-label="Next PDF page">
+                <span data-icon="right"></span>
+              </button>
+            </div>
+            <div class="zoom">
+              <button class="quiet" id="zoom-out" aria-label="Zoom out">
+                <span data-icon="minus"></span></button
+              ><button class="zoom-value quiet" id="zoom-fit" title="Fit page width">Fit</button
+              ><button class="quiet" id="zoom-in" aria-label="Zoom in">
+                <span data-icon="plus"></span>
+              </button>
+            </div>
+          </div>
+        </section>
+        <div
+          id="pane-divider"
+          role="separator"
+          aria-label="Resize source and reading panes"
+          aria-orientation="vertical"
+          aria-valuemin="25"
+          aria-valuemax="75"
+          aria-valuenow="49"
+          tabindex="0"
+        ></div>
+        <section class="reading pane" aria-labelledby="reading-title">
+          <div class="pane-head">
+            <span class="head-symbol" data-icon="reading"></span>
+            <h2 id="reading-title">Extracted reading</h2>
+            <div class="push"></div>
+            <button id="type-size" class="quiet" title="Reading text size" aria-label="Reading text size">
+              Aa
+            </button>
+            <div class="switch">
+              <button aria-pressed="true" id="rendered">Rendered</button
+              ><button aria-pressed="false" id="raw">Raw</button>
+            </div>
+          </div>
+          <div id="paper" tabindex="0" aria-label="Extracted Markdown in reading order"></div>
+          <div class="pane-foot item-foot">
+            <button id="compare" class="quiet" aria-label="Compare readings">
+              <span data-icon="compare"></span><span>Readings</span
+              ><span id="candidate-count" class="count"></span>
+            </button>
+            <button id="edit" class="quiet" title="Edit selected excerpt (Enter)" aria-keyshortcuts="Enter">
+              <span data-icon="edit"></span>Edit
+            </button>
+            <button id="retry" class="quiet"><span data-icon="flag"></span>Flag &amp; retry</button>
+            <div class="push"></div>
+            <button
+              id="prev-item"
+              class="quiet item-nav"
+              title="Previous item (K)"
+              aria-label="Previous item"
+            >
+              <span data-icon="left"></span>
+            </button>
+            <button id="next-item" class="quiet item-nav" title="Next item (J)" aria-label="Next item">
+              <span data-icon="right"></span>
+            </button>
+            <button
+              id="item-actions"
+              class="quiet"
+              title="More item actions"
+              aria-label="More item actions"
+            >
+              <span data-icon="more"></span>
+            </button>
+          </div>
+        </section>
+      </div>
+      <footer class="statusbar">
+        <div class="section-state">
+          <span id="status-dot" class="state-dot"></span><span id="active-section"></span
+          ><span class="divider"></span><span id="active-status"></span>
+        </div>
+        <button id="section-issues" class="review-count" hidden></button>
+        <div class="push"></div>
+        <button id="section-actions" class="quiet" title="Section actions" aria-label="Section actions">
+          <span data-icon="more"></span>
+        </button>
+        <button id="defer">Defer</button
+        ><button id="approve" class="accent">
+          <span data-icon="check"></span><span>Approve section</span>
+        </button>
+      </footer>
+    </main>
+    <div id="message" role="status" aria-live="polite" hidden></div>
+    <dialog id="dialog" aria-labelledby="dialog-title">
+      <header>
+        <h2 id="dialog-title"></h2>
+        <button id="close-dialog" class="quiet" aria-label="Close dialog">
+          <span data-icon="close"></span>
+        </button>
+      </header>
+      <div id="dialog-body"></div>
+    </dialog>
+  </body>
+</html>

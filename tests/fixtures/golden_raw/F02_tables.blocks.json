@@ -1,0 +1,153 @@
+[
+    {
+        "type": "text",
+        "text": "Tables With Merged Headers and Numeric Cells",
+        "text_level": 1,
+        "bbox": [
+            222,
+            123,
+            774,
+            148
+        ],
+        "page_idx": 0
+    },
+    {
+        "type": "text",
+        "text": "Fixture Author",
+        "bbox": [
+            431,
+            166,
+            566,
+            183
+        ],
+        "page_idx": 0
+    },
+    {
+        "type": "text",
+        "text": "1 Notation",
+        "text_level": 2,
+        "bbox": [
+            98,
+            218,
+            246,
+            237
+        ],
+        "page_idx": 0
+    },
+    {
+        "type": "text",
+        "text": "Table 1 lists the symbols used for the communication pattern of a sparse matrix-vector product.",
+        "bbox": [
+            96,
+            250,
+            789,
+            266
+        ],
+        "page_idx": 0
+    },
+    {
+        "type": "table",
+        "img_path": "images/c20ae849f5135b945c39f397b4764c61f490377b221f00f6c72291e2cb1c77e0.jpg",
+        "table_caption": [
+            "Table 1: Symbols used in the communication model."
+        ],
+        "table_footnote": [],
+        "table_body": "<table><tr><td>Symbol</td><td>Definition</td></tr><tr><td>Rows(r)</td><td>Rows of the linear system stored on rank r</td></tr><tr><td>Procs(r)</td><td>Processes to which rank r sends</td></tr><tr><td>Data(r, t)</td><td>Vector indices that rank r sends to rank t</td></tr><tr><td>Nodes(n)</td><td>Ranks located on node n</td></tr><tr><td>Msgs(n, m)</td><td>Messages exchanged between nodes n and m</td></tr></table>",
+        "bbox": [
+            281,
+            303,
+            718,
+            407
+        ],
+        "page_idx": 0
+    },
+    {
+        "type": "text",
+        "text": "2 Timings",
+        "text_level": 2,
+        "bbox": [
+            98,
+            446,
+            236,
+            468
+        ],
+        "page_idx": 0
+    },
+    {
+        "type": "text",
+        "text": "Table 2 gives the measured message counts; negative entries mark a reduction relative to the baseline.",
+        "bbox": [
+            96,
+            479,
+            830,
+            494
+        ],
+        "page_idx": 0
+    },
+    {
+        "type": "table",
+        "img_path": "images/821c378eef02894d43dca9c306f6fb8ed202d9008b323dda587de92c49881fed.jpg",
+        "table_caption": [
+            "Table 2: Message counts for three partitionings."
+        ],
+        "table_footnote": [],
+        "table_body": "<table><tr><td>Scheme</td><td>Short</td><td>Long</td><td>Total</td></tr><tr><td>Baseline</td><td>6.3e8</td><td>-1.8e7</td><td>6.1e8</td></tr><tr><td>Node-aware</td><td>2.4e8</td><td>-9.5e6</td><td>2.3e8</td></tr><tr><td>Two-level</td><td>1.1e8</td><td>-4.2e6</td><td>1.1e8</td></tr></table>",
+        "bbox": [
+            357,
+            531,
+            638,
+            594
+        ],
+        "page_idx": 0
+    },
+    {
+        "type": "text",
+        "text": "3 Merged headers",
+        "text_level": 2,
+        "bbox": [
+            96,
+            633,
+            328,
+            654
+        ],
+        "page_idx": 0
+    },
+    {
+        "type": "text",
+        "text": "Table 3 has a two-level header: the first row spans two measurement columns, and the first column spans two rows.",
+        "bbox": [
+            96,
+            665,
+            900,
+            695
+        ],
+        "page_idx": 0
+    },
+    {
+        "type": "table",
+        "img_path": "images/5d4d7e3512284e704c23bdd78684746cdb04693b3e9996d71a5a5fab56f68404.jpg",
+        "table_caption": [
+            "Table 3: Two-level header with merged cells."
+        ],
+        "table_footnote": [],
+        "table_body": "<table><tr><td rowspan=2 colspan=1>Sample</td><td rowspan=1 colspan=2>Measurement</td><td rowspan=2 colspan=1>Unit</td></tr><tr><td rowspan=1 colspan=1>min</td><td rowspan=1 colspan=1>max</td></tr><tr><td rowspan=1 colspan=1>A</td><td rowspan=1 colspan=1>0.12</td><td rowspan=1 colspan=1>0.48</td><td rowspan=1 colspan=1>eV</td></tr><tr><td rowspan=1 colspan=1>B</td><td rowspan=1 colspan=1>0.05</td><td rowspan=1 colspan=1>0.31</td><td rowspan=1 colspan=1>eV</td></tr></table>",
+        "bbox": [
+            380,
+            731,
+            617,
+            794
+        ],
+        "page_idx": 0
+    },
+    {
+        "type": "page_number",
+        "text": "1",
+        "bbox": [
+            493,
+            948,
+            503,
+            959
+        ],
+        "page_idx": 0
+    }
+]

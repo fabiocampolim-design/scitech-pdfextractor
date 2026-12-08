@@ -1,0 +1,250 @@
+{
+ "generated": "2026-09-04T23:37Z",
+ "engines": [
+  "mineru",
+  "quick",
+  "docling"
+ ],
+ "documents": {
+  "D1_griffiths_qm_ch2": {
+   "title": "Griffiths, Introduction to Quantum Mechanics (1st ed.), ch. 2 opening",
+   "kind": "scanned textbook, no text layer",
+   "engines": {
+    "mineru": {
+     "ok": true,
+     "elapsed": 609.0,
+     "note": "elapsed from the console log; the run was killed by the memory watchdog before extract.py wrote its audit log"
+    },
+    "quick": {
+     "ok": true,
+     "elapsed": 3.8,
+     "note": ""
+    },
+    "docling": {
+     "ok": true,
+     "elapsed": 442.52,
+     "note": ""
+    }
+   },
+   "reference": "mineru",
+   "compare": {
+    "agree": 35,
+    "majority": 0,
+    "disagree": 6,
+    "extra": 4,
+    "alone": 0,
+    "unchecked": 24
+   }
+  },
+  "D2_higher_order_fd_scan": {
+   "title": "Higher-order finite-difference pseudopotential method (scanned paper)",
+   "kind": "scanned journal paper, no text layer",
+   "engines": {
+    "mineru": {
+     "ok": true,
+     "elapsed": 169.0,
+     "note": "elapsed from the console log; the run was killed by the memory watchdog before extract.py wrote its audit log"
+    },
+    "quick": {
+     "ok": true,
+     "elapsed": 8.6,
+     "note": ""
+    },
+    "docling": {
+     "ok": true,
+     "elapsed": 368.9,
+     "note": ""
+    }
+   },
+   "reference": "mineru",
+   "compare": {
+    "agree": 20,
+    "majority": 0,
+    "disagree": 2,
+    "extra": 0,
+    "alone": 0,
+    "unchecked": 1
+   }
+  },
+  "D3_physrev56_317_1939": {
+   "title": "Physical Review 56, 317 (1939)",
+   "kind": "old journal scan with an OCR text layer",
+   "engines": {
+    "mineru": {
+     "ok": true,
+     "elapsed": 1655.0,
+     "note": "elapsed from the console log; the run was killed by the memory watchdog before extract.py wrote its audit log"
+    },
+    "quick": {
+     "ok": true,
+     "elapsed": 22.4,
+     "note": ""
+    },
+    "docling": {
+     "ok": true,
+     "elapsed": 517.67,
+     "note": ""
+    }
+   },
+   "reference": "mineru",
+   "compare": {
+    "agree": 31,
+    "majority": 23,
+    "disagree": 5,
+    "extra": 13,
+    "alone": 1,
+    "unchecked": 30
+   }
+  },
+  "D4_prl83_2636_1999": {
+   "title": "Physical Review Letters 83, 2636 (1999)",
+   "kind": "born-digital, Times, old text layer",
+   "engines": {
+    "mineru": {
+     "ok": true,
+     "elapsed": 487.0,
+     "note": "elapsed from the console log; the run was killed by the memory watchdog before extract.py wrote its audit log"
+    },
+    "quick": {
+     "ok": true,
+     "elapsed": 4.5,
+     "note": ""
+    },
+    "docling": {
+     "ok": true,
+     "elapsed": 96.93,
+     "note": ""
+    }
+   },
+   "reference": "mineru",
+   "compare": {
+    "agree": 38,
+    "majority": 16,
+    "disagree": 4,
+    "extra": 0,
+    "alone": 1,
+    "unchecked": 17
+   }
+  },
+  "D5_guantes_farantos_2000": {
+   "title": "Guantes & Farantos, J. Chem. Phys. 113, 10429 (2000)",
+   "kind": "born-digital, formula-dense, two columns",
+   "engines": {
+    "mineru": {
+     "ok": true,
+     "elapsed": 442.0,
+     "note": "elapsed from the console log; the run was killed by the memory watchdog before extract.py wrote its audit log"
+    },
+    "quick": {
+     "ok": true,
+     "elapsed": 9.6,
+     "note": ""
+    },
+    "docling": {
+     "ok": true,
+     "elapsed": 149.13,
+     "note": ""
+    }
+   },
+   "reference": "mineru",
+   "compare": {
+    "agree": 123,
+    "majority": 18,
+    "disagree": 5,
+    "extra": 5,
+    "alone": 8,
+    "unchecked": 32
+   }
+  },
+  "D6_node_aware_spmv_2019": {
+   "title": "Node-aware sparse matrix-vector multiplication, J. Parallel Distrib. Comput. (2019)",
+   "kind": "born-digital, tables and algorithms",
+   "engines": {
+    "mineru": {
+     "ok": true,
+     "elapsed": 473.0,
+     "note": "elapsed from the console log; the run was killed by the memory watchdog before extract.py wrote its audit log"
+    },
+    "quick": {
+     "ok": true,
+     "elapsed": 16.3,
+     "note": ""
+    },
+    "docling": {
+     "ok": true,
+     "elapsed": 307.28,
+     "note": ""
+    }
+   },
+   "reference": "mineru",
+   "compare": {
+    "agree": 34,
+    "majority": 60,
+    "disagree": 22,
+    "extra": 28,
+    "alone": 34,
+    "unchecked": 24
+   }
+  },
+  "D7_palhares_2021": {
+   "title": "Palhares et al., Nanotechnology 32, 405202 (2021)",
+   "kind": "born-digital, IOP layout",
+   "engines": {
+    "mineru": {
+     "ok": true,
+     "elapsed": 371.21,
+     "note": ""
+    },
+    "quick": {
+     "ok": true,
+     "elapsed": 9.0,
+     "note": ""
+    },
+    "docling": {
+     "ok": true,
+     "elapsed": 178.6,
+     "note": ""
+    }
+   },
+   "reference": "mineru",
+   "compare": {
+    "agree": 41,
+    "majority": 78,
+    "disagree": 5,
+    "extra": 4,
+    "alone": 4,
+    "unchecked": 4
+   }
+  },
+  "D8_hasan_kane_2010_tableI": {
+   "title": "Hasan & Kane, Rev. Mod. Phys. 82, 3045 (2010), pages around Table I",
+   "kind": "born-digital, RMP two columns",
+   "engines": {
+    "mineru": {
+     "ok": true,
+     "elapsed": 321.94,
+     "note": ""
+    },
+    "quick": {
+     "ok": true,
+     "elapsed": 6.9,
+     "note": ""
+    },
+    "docling": {
+     "ok": true,
+     "elapsed": 84.0,
+     "note": ""
+    }
+   },
+   "reference": "mineru",
+   "compare": {
+    "agree": 40,
+    "majority": 8,
+    "disagree": 1,
+    "extra": 5,
+    "alone": 0,
+    "unchecked": 7
+   }
+  }
+ }
+}

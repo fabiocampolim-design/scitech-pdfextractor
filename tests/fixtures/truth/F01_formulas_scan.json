@@ -1,0 +1,126 @@
+{
+ "id": "F01_formulas_scan",
+ "title": "Ladder Bound States: Display and Inline Formulas",
+ "author": "Fixture Author",
+ "sections": [
+  "Model",
+  "Spectrum",
+  "Finite differences"
+ ],
+ "paragraphs": [
+  "We measure a gap of $E \\approx -0.2\\,\\mathrm{eV}$ at a bias of $V = 0.050\\,\\mathrm{V}$ and a current of $I = 1\\,\\mathrm{nA}$, with a broadening $\\Gamma = 0.080\\,\\mathrm{eV}$. The molecules $\\mathrm{Si}_2$, $\\mathrm{C}_2$ and $\\mathrm{O}_2$ are treated alike.",
+  "The starting Hamiltonian couples two chains with hopping $K$, diagonal hopping $Kr$ and vertical coupling $M$:",
+  "A general one-particle state is written with a row vector of creation operators:",
+  "With a flux $\\theta$ per plaquette the two bands are",
+  "and the end state decays into the chain as",
+  "On a uniform grid with spacing $h$ the second derivative is approximated by",
+  "which turns the time-dependent equation",
+  "into a sparse eigenvalue problem. The ratio $M/2Kr$ and the angle $\\theta = \\cos^{-1}(r)$ control the gap; for $r = 1$ and $M = 0$ all states have energy $\\pm 2K$."
+ ],
+ "formulas": [
+  {
+   "latex": "E \\approx -0.2\\,\\mathrm{eV}",
+   "display": false
+  },
+  {
+   "latex": "V = 0.050\\,\\mathrm{V}",
+   "display": false
+  },
+  {
+   "latex": "I = 1\\,\\mathrm{nA}",
+   "display": false
+  },
+  {
+   "latex": "\\Gamma = 0.080\\,\\mathrm{eV}",
+   "display": false
+  },
+  {
+   "latex": "\\mathrm{Si}_2",
+   "display": false
+  },
+  {
+   "latex": "\\mathrm{C}_2",
+   "display": false
+  },
+  {
+   "latex": "\\mathrm{O}_2",
+   "display": false
+  },
+  {
+   "latex": "K",
+   "display": false
+  },
+  {
+   "latex": "Kr",
+   "display": false
+  },
+  {
+   "latex": "M",
+   "display": false
+  },
+  {
+   "latex": "H = -\\sum_{n} \\left[ K \\left( a_n^\\dagger a_{n+1} + a_{n+1}^\\dagger a_n \\right) + M \\left( a_n^\\dagger b_n + b_n^\\dagger a_n \\right) \\right]",
+   "display": true,
+   "number": 1
+  },
+  {
+   "latex": "|\\chi\\rangle = \\sum_{n=1}^{L} \\left( a_n^\\dagger \\;\\; b_n^\\dagger \\right) \\begin{pmatrix} \\psi_n^a \\\\ \\psi_n^b \\end{pmatrix} |0\\rangle",
+   "display": true,
+   "number": 2
+  },
+  {
+   "latex": "\\theta",
+   "display": false
+  },
+  {
+   "latex": "E_{\\pm}(q) = -2K \\cos q \\cos\\theta \\pm \\sqrt{4K^2 \\sin^2 q \\, \\sin^2\\theta + \\left[ M + 2Kr \\cos q \\right]^2}",
+   "display": true,
+   "number": 3
+  },
+  {
+   "latex": "\\psi_n = \\frac{\\lambda_1^n - \\lambda_2^n}{\\lambda_1 - \\lambda_2}\\, \\psi_1",
+   "display": true,
+   "number": 4
+  },
+  {
+   "latex": "h",
+   "display": false
+  },
+  {
+   "latex": "\\frac{\\partial^2 \\psi}{\\partial x^2} = \\sum_{n=-N}^{N} C_n\\, \\psi(x_i + nh) + O\\!\\left(h^{2N+2}\\right)",
+   "display": true,
+   "number": 5
+  },
+  {
+   "latex": "i\\hbar \\frac{\\partial \\Psi}{\\partial t} = -\\frac{\\hbar^2}{2m} \\nabla^2 \\Psi + V\\Psi",
+   "display": true,
+   "number": 6
+  },
+  {
+   "latex": "M/2Kr",
+   "display": false
+  },
+  {
+   "latex": "\\theta = \\cos^{-1}(r)",
+   "display": false
+  },
+  {
+   "latex": "r = 1",
+   "display": false
+  },
+  {
+   "latex": "M = 0",
+   "display": false
+  },
+  {
+   "latex": "\\pm 2K",
+   "display": false
+  }
+ ],
+ "tables": [],
+ "furniture": [],
+ "accented_words": [],
+ "figures": 0,
+ "font_encoding": "OT1",
+ "scanned": true
+}

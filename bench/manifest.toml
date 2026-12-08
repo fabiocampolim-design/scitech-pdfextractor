@@ -1,0 +1,70 @@
+# The difficult set -- documents that break extractors, named by public
+# identifier. The PDFs are the maintainer's own copies and never enter the repository;
+# bench/local.toml (gitignored) says where the slices live. Each entry is a
+# page range of the published document, at most ten pages, cut with PyMuPDF
+# (pages are 0-based, inclusive). Confirmed by the maintainer on 2026-09-04; more are
+# added over time.
+
+[[documents]]
+id = "D1_griffiths_qm_ch2"
+title = "Griffiths, Introduction to Quantum Mechanics (1st ed.), ch. 2 opening"
+identifier = "ISBN 0-13-124405-1"
+pages = [38, 43]
+kind = "scanned textbook, no text layer"
+why = "OCR of dense mathematics: problems, the infinite square well, numbered equations, italics"
+
+[[documents]]
+id = "D2_higher_order_fd_scan"
+title = "Higher-order finite-difference pseudopotential method (scanned paper)"
+identifier = "Phys. Rev. B 50, 11355 (1994)"
+pages = [0, 4]
+kind = "scanned journal paper, no text layer"
+why = "two-column scan with equations and tables; the August benchmark's 'scanned_p1-5'"
+
+[[documents]]
+id = "D3_physrev56_317_1939"
+title = "Physical Review 56, 317 (1939)"
+identifier = "doi:10.1103/PhysRev.56.317"
+pages = [0, 6]
+kind = "old journal scan with an OCR text layer"
+why = "1939 typesetting, old fonts, a text layer of unknown quality; all seven pages"
+
+[[documents]]
+id = "D4_prl83_2636_1999"
+title = "Physical Review Letters 83, 2636 (1999)"
+identifier = "doi:10.1103/PhysRevLett.83.2636"
+pages = [0, 3]
+kind = "born-digital, Times, old text layer"
+why = "control characters and lost bra-ket bars in the text layer; the survival paper of the manual"
+
+[[documents]]
+id = "D5_guantes_farantos_2000"
+title = "Guantes & Farantos, J. Chem. Phys. 113, 10429 (2000)"
+identifier = "doi:10.1063/1.1324004"
+pages = [0, 9]
+kind = "born-digital, formula-dense, two columns"
+why = "high-order finite-difference formulas, many inline and display equations"
+
+[[documents]]
+id = "D6_node_aware_spmv_2019"
+title = "Node-aware sparse matrix-vector multiplication, J. Parallel Distrib. Comput. (2019)"
+identifier = "doi:10.1016/j.jpdc.2019.03.016"
+pages = [0, 9]
+kind = "born-digital, tables and algorithms"
+why = "multi-row-header tables, algorithm listings, two-column Elsevier layout"
+
+[[documents]]
+id = "D7_palhares_2021"
+title = "Palhares et al., Nanotechnology 32, 405202 (2021)"
+identifier = "doi:10.1088/1361-6528/ac0eb5"
+pages = [0, 8]
+kind = "born-digital, IOP layout"
+why = "MinerU dropped three of eight author names from the title block (finding of 2026-09-03); affiliations, ORCID list"
+
+[[documents]]
+id = "D8_hasan_kane_2010_tableI"
+title = "Hasan & Kane, Rev. Mod. Phys. 82, 3045 (2010), pages around Table I"
+identifier = "doi:10.1103/RevModPhys.82.3045"
+pages = [5, 9]
+kind = "born-digital, RMP two columns"
+why = "the symmetry-class table with Greek letters (Theta, Xi, Pi) that OCR has read as CJK characters"

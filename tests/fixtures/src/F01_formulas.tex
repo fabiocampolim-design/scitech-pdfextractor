@@ -1,0 +1,51 @@
+\documentclass[10pt]{article}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{amsmath,amssymb}
+\title{Ladder Bound States: Display and Inline Formulas}
+\author{Fixture Author}
+\date{}
+\begin{document}
+\maketitle
+\section{Model}
+We measure a gap of $E \approx -0.2\,\mathrm{eV}$ at a bias of $V = 0.050\,\mathrm{V}$ and a current of $I = 1\,\mathrm{nA}$, with a broadening $\Gamma = 0.080\,\mathrm{eV}$. The molecules $\mathrm{Si}_2$, $\mathrm{C}_2$ and $\mathrm{O}_2$ are treated alike.
+
+The starting Hamiltonian couples two chains with hopping $K$, diagonal hopping $Kr$ and vertical coupling $M$:
+
+\begin{equation}
+H = -\sum_{n} \left[ K \left( a_n^\dagger a_{n+1} + a_{n+1}^\dagger a_n \right) + M \left( a_n^\dagger b_n + b_n^\dagger a_n \right) \right]
+\end{equation}
+
+A general one-particle state is written with a row vector of creation operators:
+
+\begin{equation}
+|\chi\rangle = \sum_{n=1}^{L} \left( a_n^\dagger \;\; b_n^\dagger \right) \begin{pmatrix} \psi_n^a \\ \psi_n^b \end{pmatrix} |0\rangle
+\end{equation}
+
+\section{Spectrum}
+With a flux $\theta$ per plaquette the two bands are
+
+\begin{equation}
+E_{\pm}(q) = -2K \cos q \cos\theta \pm \sqrt{4K^2 \sin^2 q \, \sin^2\theta + \left[ M + 2Kr \cos q \right]^2}
+\end{equation}
+
+and the end state decays into the chain as
+
+\begin{equation}
+\psi_n = \frac{\lambda_1^n - \lambda_2^n}{\lambda_1 - \lambda_2}\, \psi_1
+\end{equation}
+
+\section{Finite differences}
+On a uniform grid with spacing $h$ the second derivative is approximated by
+
+\begin{equation}
+\frac{\partial^2 \psi}{\partial x^2} = \sum_{n=-N}^{N} C_n\, \psi(x_i + nh) + O\!\left(h^{2N+2}\right)
+\end{equation}
+
+which turns the time-dependent equation
+
+\begin{equation}
+i\hbar \frac{\partial \Psi}{\partial t} = -\frac{\hbar^2}{2m} \nabla^2 \Psi + V\Psi
+\end{equation}
+
+into a sparse eigenvalue problem. The ratio $M/2Kr$ and the angle $\theta = \cos^{-1}(r)$ control the gap; for $r = 1$ and $M = 0$ all states have energy $\pm 2K$.
+\end{document}

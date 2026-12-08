@@ -1,0 +1,11 @@
+name: pdfextract
+channels:
+  - conda-forge
+  - defaults
+dependencies:
+  - python=3.11
+  - pip
+  - pip:
+      - mineru[core]
+      - pymupdf4llm
+      - pdfplumber
