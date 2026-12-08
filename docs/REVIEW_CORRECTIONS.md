@@ -5,11 +5,13 @@ before implementation. This record distinguishes repairs from qualified claims
 and intentional behavior. Changes belong to the unreleased development checkout;
 the historical fixture floors and generated truth were not weakened.
 
-Validation: 537 Python tests ran successfully with 3 expected optional skips;
+Validation: 538 Python tests ran successfully with 3 expected optional skips;
 37 Chromium tests passed; seven fresh MinerU fixture extractions preserved the
 stored readings and floors; all 20 CPU release cases passed, including the
 expected empty Quick scan. Real isolated TeX/Pandoc checks, pyflakes across all
-Python directories, and the strict HTML/PDF manual build passed.
+Python directories, and the strict HTML/PDF manual build passed. All four private
+archive cases (eight labels) also replayed successfully; their annotations still
+require human approval.
 [Controlled-input measurements](validation/2026-12-08-review-fixes.json)
 
 ## Extraction, registry and delivery
@@ -103,7 +105,7 @@ Coverage: [cleanup regressions](../tests/test_text_review_regressions.py),
 | D04 | Merging retains unresolved flags, numeric decisions and reasons. |
 | D05 | Retry errors finalize visibly; abandoned pending work recovers as interrupted after restart. |
 | D06 | Cross-site reads are rejected and resources use same-origin policy. Loopback service is not per-user authentication. |
-| D07 | Native line labels must uniquely match actual source text inside the annotated crop. |
+| D07 | Native line labels must uniquely match an actual printed source row inside the crop, including rows encoded as several aligned PDF line pieces. |
 | D08 | Revision, merge, retry, HTTP and ZIP regressions cover these behaviors, including edits that change an excerpt's syntax. |
 
 Coverage: [verified reader tests](../tests/test_review_verified.py),

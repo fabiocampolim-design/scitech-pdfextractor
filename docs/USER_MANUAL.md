@@ -722,7 +722,10 @@ python tools/private_regressions.py --manifest /path/to/private/manifest.json --
 `--manifest` selects that private JSON file; `--out` writes the replay
 report. The runner validates input fingerprints and containment, then checks
 local source-line warnings, labeled table cells or canonical formula
-readings. It runs no archived executable code. Exit 0 means the expected
+readings. Source-line labels require a unique printed row within the inspected
+crop; aligned native pieces of that row are verified together. This derived
+evidence never inserts source text into the delivered reading.
+It runs no archived executable code. Exit 0 means the expected
 diagnostics were reproduced, 1 means the manifest was unusable, and 2 means
 a case failed or its evidence changed. Later cases still run after a case
 error. A known wrong reading can pass this regression while remaining wrong.

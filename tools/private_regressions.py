@@ -53,6 +53,38 @@ def line_key(text):
     return re.sub(r"[\W_]+", "", unicodedata.normalize("NFKC", text).casefold())
 
 
+def source_rows(lines, page, box):
+    """Verify printed rows even when PDF links split one row into native lines.
+
+    All contributing pieces must be contained in the inspected crop and share
+    a vertical band. This is derived evidence, never text inserted in a reading.
+    """
+    crop = pymupdf.Rect(box)
+    selected = [line for line in lines if line["page"] == page and line_key(line["text"])
+                and crop.contains(pymupdf.Rect(line["bbox"]))]
+    rows = []
+    for line in sorted(selected, key=lambda item: (sum(item["bbox"][1::2]), item["bbox"][0])):
+        rectangle = pymupdf.Rect(line["bbox"])
+        matches = []
+        for row in rows:
+            anchor = row[0]["bbox"]
+            overlap = min(rectangle.y1, anchor[3]) - max(rectangle.y0, anchor[1])
+            if overlap >= 0.6 * min(rectangle.height, anchor[3] - anchor[1]):
+                matches.append(row)
+        if len(matches) == 1:
+            matches[0].append(line)
+        else:
+            rows.append([line])
+    result = []
+    for parts in rows:
+        rectangle = pymupdf.Rect(parts[0]["bbox"])
+        for part in parts[1:]:
+            rectangle |= pymupdf.Rect(part["bbox"])
+        result.append(dict(page=page, bbox=list(rectangle),
+                           text=" ".join(part["text"] for part in sorted(parts, key=lambda item: item["bbox"][0]))))
+    return result
+
+
 def evaluate_case(root, case):
     row = dict(id=case.get("id", "unknown"), kind=case.get("kind"), status="failed", errors=[], labels=[])
     try:
@@ -88,7 +120,7 @@ def evaluate_case(root, case):
                         raise ValueError("Source readings need text and valid original locations.")
                 middle = json_data(data["middle"]) if "middle" in data else None
                 checks = check_source_lines(doc, items, middle)
-                source_lines = _source_lines(doc)
+                source_lines = source_rows(_source_lines(doc), page, box)
                 row["diagnostics"] = checks
                 for label in labels:
                     contains = label.get("contains")

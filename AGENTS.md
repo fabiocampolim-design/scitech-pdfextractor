@@ -302,7 +302,10 @@ host configuration are not exposed. Raw TeX is supported inside this boundary.
 Private regression inputs and inspected crop labels live outside the tree.
 The replay verifies every declared file's SHA-256 and containment before
 using it. A known wrong reading passes only when its annotated diagnostic is
-reproduced; this is not extraction accuracy certification. Reports preserve
+reproduced; this is not extraction accuracy certification. Validation requires
+source-line label uniqueness inside the crop, grouping only vertically aligned
+native pieces of one printed row. Derived source text is never inserted into
+a delivered reading. Reports preserve
 annotation authorship and whether human approval was recorded. Public tests
 use generated PDFs. The NTFS archive remains a read-only source.
 

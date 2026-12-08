@@ -51,6 +51,8 @@ All notable changes to this project are recorded here. The format follows
   for all review dispositions and regression coverage.
 - Registry definitions in saved book/retry provenance hash configured environment
   values. Failed configuration-path inspection cannot expose a credential as a key.
+- Private source-row labels verify aligned native PDF pieces together, retaining
+  uniqueness and crop bounds when author links partition one printed row.
 - Engine attempts have finite process-group deadlines; a later engine-local
   filesystem failure does not discard an earlier successful primary reading.
 - TeX/Pandoc execution bounds output, address space, CPU, file sizes and monitored

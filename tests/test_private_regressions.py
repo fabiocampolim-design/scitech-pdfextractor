@@ -76,6 +76,30 @@ class PrivateRegressionTests(unittest.TestCase):
                 self.assertFalse(report["ok"], report)
                 self.assertIn("unique source line", " ".join(report["cases"][0]["errors"]))
 
+    def test_visual_row_can_be_encoded_as_separate_native_line_pieces(self):
+        with pymupdf.open() as document:
+            page = document.new_page(width=600, height=800)
+            page.insert_text((60, 100), "Ada Moreno")
+            page.insert_text((300, 100), "Iris Kim")
+            page.insert_text((60, 120), "Bruno Costa")
+            document.save(self.pdf)
+            page.get_pixmap().save(self.root / "crop.png")
+        case = self.case("split-row", "source_lines", labels=[
+            dict(contains=["Ada Moreno", "Iris Kim"], verdict="ok")])
+        case["bbox"] = [50, 50, 950, 250]
+        items = [dict(kind="para", text="Ada Moreno and Iris Kim", locations=[
+            dict(page=1, bbox=[50, 50, 950, 250])])]
+        case["files"]["items"] = self.file("items.json", json.dumps(items))
+        self.write([case])
+        report = check_manifest(self.manifest)
+        self.assertTrue(report["ok"], report)
+        self.assertEqual(report["cases"][0]["labels"][0]["observed"], "ok")
+        case["labels"] = [dict(contains=["Ada Moreno", "Bruno Costa"], verdict="ok")]
+        self.write([case])
+        report = check_manifest(self.manifest)
+        self.assertFalse(report["ok"], "Words on different printed rows cannot prove a line label")
+        self.assertIn("unique source line", " ".join(report["cases"][0]["errors"]))
+
     def test_table_and_formula_known_errors_are_reported_as_expected_errors(self):
         table = self.case("table", "table_cells", "| A | B |\n|---|---|\n|one| -2|\n", [
             dict(row=2, column=1, text="one", verdict="ok"),

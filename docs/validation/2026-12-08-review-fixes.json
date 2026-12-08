@@ -370,12 +370,15 @@
     }
   ],
   "verification": {
-    "python_tests": 537,
+    "python_tests": 538,
     "python_expected_skips": 3,
     "browser_tests": 37,
     "live_mineru_fixtures": 7,
     "cpu_release_cases": 20,
     "strict_manual_build": "passed",
-    "pyflakes": "passed"
+    "pyflakes": "passed",
+    "private_regression_cases": 4,
+    "private_regression_labels": 8,
+    "private_annotations_human_approved": false
   }
 }
