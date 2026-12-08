@@ -14,7 +14,7 @@ A scientific-PDF to Markdown extractor built on MinerU's `pipeline` backend,
 a post-processor that fixes what the extractor gets wrong in ways that can
 be fixed safely, a fixture suite with documents of known content that
 measures both, and two round-trip checks that need no ground truth. Licence
-Apache-2.0 (`LICENSE`, `NOTICE`); version in `VERSION` (0.10.0), history in
+Apache-2.0 (`LICENSE`, `NOTICE`); version in `VERSION` (0.11.0), history in
 `CHANGELOG.md`, citation in `CITATION.cff`. The public project is
 SciTech PDF Extractor, published as `scitech-pdfextractor`.
 

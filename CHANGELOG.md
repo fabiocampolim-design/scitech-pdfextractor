@@ -7,8 +7,17 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-08
+
+Local scientific review with independent engine readings, source-linked
+revision and verified long-document checkpoints. This release targets Linux
+and keeps scientific reading choices with the reviewer.
+
 ### Added
 
+- An 82-second captioned walkthrough, a GitHub Pages video player, sourced
+  comparisons with related tools, and issue/pull-request templates.
+- Editable social-preview artwork and sharing metadata for the demo page.
 - Linux content-addressed PDF histories: each extraction has an independent
   permanent run with its source fingerprint, engine outcomes, draft,
   figures, coordinates and audit trail. Filename shortcuts preserve
@@ -93,30 +102,19 @@ All notable changes to this project are recorded here. The format follows
   registry route, including successful direct MinerU records with no
   individual registry attempts.
 
-### Validation checkpoint
+### Validation
 
-On 7 December 2026, the compiler follow-up ran 431 Python tests with two
-optional checks skipped. All 26 round-trip tests and nine worker tests passed
-without skips, including live pdfLaTeX and Pandoc/XeLaTeX compilation inside
-bubblewrap. CLI checks exported equation JSON with the correct flagged count
-and compiled the document fixture with 96% word recall. Pyflakes and the
-documentation guard passed.
+Release checks on 8 December 2026 completed 538 Python tests with three
+optional checks skipped and no failures. All 37 Chromium browser tests
+passed. Pyflakes was clean over `pipeline tools tests docs scripts bench`,
+the version/changelog/citation checks passed, and the manual built with
+Pandoc and XeLaTeX in strict mode.
 
-Commit `2349cd1` completed the December maintenance, resumable books and
-archive proposals. The final suite ran 430 Python tests with four optional
-checks skipped, and all 35 browser tests passed. Pyflakes and documentation
-checks passed. Seven fresh MinerU fixture extractions preserved all baseline
-outputs and scores; all 20 saved CPU release cases passed. Bounded live tests
-verified book-part reuse and forced OCR, and four private crop cases reproduced
-their expected diagnostics. Private labels are agent-authored, without human
-approval. At that checkpoint TeX/Pandoc were absent, so live compilation
-was not tested; isolated worker boundary and unavailable-path tests passed.
-
-Before the December maintenance follow-up, commit `bf2120d` passed 312
-Python checks with four optional checks skipped, 32 browser tests and the
-20 saved Linux CPU release cases. Saved-case verification is distinct from
-fresh engine extraction. The first maintained release targets Linux;
-legacy PowerShell setup is retained as historical documentation.
+The dated Linux CPU comparison was rerun on 8 December: all 20 delivery
+checks passed, with 19 drafts and the expected empty Quick scan. See
+[the measured results and settings](docs/LINUX_CPU_TEST.md). Private crop
+labels remain agent-authored without recorded human approval; their replay
+checks known diagnostics, not scientific correctness certification.
 
 ## [0.10.0] - 2026-09-04
 

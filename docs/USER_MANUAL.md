@@ -1,7 +1,7 @@
 # SciTech PDF Extractor — User Manual
 
-Development checkout after version 0.10.0; changes are listed under
-Unreleased in the changelog. This manual describes maintained workflows
+Version 0.11.0, released 8 December 2026. Changes are listed in the
+changelog. This manual describes maintained workflows
 and their limitations. `tests/test_docs_guard.py` checks public CLI flags
 in their owning manual section and AGENTS entry.
 
