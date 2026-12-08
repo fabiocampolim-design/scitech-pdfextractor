@@ -766,6 +766,8 @@ test("hiding sections expands comparison on desktop and retains a working drawer
 
 test("choosing an alternative explicitly submits the selected engine and revision", async () => {
   const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+  let acknowledge;
+  const acknowledgement = new Promise((resolve) => { acknowledge = resolve; });
   try {
     await page.goto(url);
     await page.locator("[data-item-id='eq']").click({ timeout: 3000 });
@@ -775,7 +777,10 @@ test("choosing an alternative explicitly submits the selected engine and revisio
     response.revision += 1;
     response.sections[0].items[1].engine = "marker";
     response.sections[0].items[1].text = "$$E=mc^2$$";
-    await page.route("**/api/action", (route) => route.fulfill({ json: response }));
+    await page.route("**/api/action", async (route) => {
+      await acknowledgement;
+      await route.fulfill({ json: response });
+    });
     const requested = page.waitForRequest("**/api/action");
     await page.getByRole("button", { name: "Use marker reading" }).click();
     assert.deepEqual((await requested).postDataJSON(), {
@@ -785,9 +790,13 @@ test("choosing an alternative explicitly submits the selected engine and revisio
       item: "eq",
       engine: "marker",
     });
-    await page.waitForSelector("[data-item-id='eq'] .katex");
+    assert.equal(await page.locator("dialog[open]").count(), 1);
+    acknowledge();
+    await page.locator("dialog[open]").waitFor({ state: "hidden" });
+    assert.equal(await page.locator("[data-item-id='eq'] .katex annotation").textContent(), "E=mc^2");
     assert.equal(await page.locator("dialog[open]").count(), 0);
   } finally {
+    acknowledge();
     await page.close();
   }
 });
