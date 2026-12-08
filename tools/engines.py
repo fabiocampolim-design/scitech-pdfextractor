@@ -20,19 +20,37 @@ conda env), {root}, {pdf}, {out}, {stem}, and every key of [paths].
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
+import math
 import os
+import re
 import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 import tomllib
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_REGISTRY = ROOT / "engines.toml"
+DEFAULT_TIMEOUT = 3600.0
+
+
+class ArgumentParser(argparse.ArgumentParser):
+    def error(self, message):
+        self.print_usage(sys.stderr)
+        self.exit(1, f"{self.prog}: error: {message}\n")
+
+
+def validate_timeout(value):
+    value = DEFAULT_TIMEOUT if value is None else value
+    if not math.isfinite(value) or value <= 0:
+        raise ValueError("--timeout must be a finite positive number of seconds")
+    return value
 
 
 def registry_path(path: Path | None = None) -> Path:
@@ -41,6 +59,8 @@ def registry_path(path: Path | None = None) -> Path:
     if override:
         return Path(override).expanduser()
     config_home = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+    if not config_home.is_absolute():
+        config_home = Path.home() / ".config"
     local = config_home / "pdfextractor" / "engines.toml"
     return local if os.path.lexists(local) else DEFAULT_REGISTRY
 
@@ -95,8 +115,48 @@ class Registry:
 def load_registry(path: Path | None = None, python_override: dict | None = None) -> Registry:
     path = registry_path(path)
     data = tomllib.loads(Path(path).read_text(encoding="utf-8"))
+    for table in ("paths", "python"):
+        if not isinstance(data.get(table, {}), dict) or any(
+                not isinstance(value, str) for value in data.get(table, {}).values()):
+            raise ValueError(f"{path}: [{table}] must contain string values")
+    if not isinstance(data.get("engines", []), list):
+        raise ValueError(f"{path}: engines must use [[engines]] entries")
     engines = []
+    keys = set()
     for i, e in enumerate(data.get("engines", []), 1):
+        label = f"{path}: engine {i}"
+        if not isinstance(e, dict):
+            raise ValueError(f"{label} must be a table")
+        for name in ("key", "env", "output"):
+            if not isinstance(e.get(name), str) or not e[name].strip():
+                raise ValueError(f"{label}: {name} must be a nonempty string")
+        if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]*", e["key"]) or e["key"].lower() == "all":
+            raise ValueError(f"{label}: invalid engine key {e['key']!r}")
+        if e["key"] in keys:
+            raise ValueError(f"{label}: duplicate engine key {e['key']!r}")
+        keys.add(e["key"])
+        for name in ("command", "probe", "requires"):
+            value = e.get(name, [])
+            if (not isinstance(value, list) or any(not isinstance(item, str) or not item for item in value)
+                    or (name == "command" and not value)):
+                raise ValueError(f"{label}: {name} must be an array of nonempty strings")
+        for name in ("default", "ocr", "formulas"):
+            if name in e and type(e[name]) is not bool:
+                raise ValueError(f"{label}: {name} must be a boolean")
+        for name in ("name", "licence", "notes", "sidecar"):
+            if name in e and not isinstance(e[name], str):
+                raise ValueError(f"{label}: {name} must be a string")
+        for name in ("gpu_gb", "gpu_optional_gb"):
+            value = e.get(name, 0)
+            if type(value) not in (float, int) or not math.isfinite(value) or value < 0:
+                raise ValueError(f"{label}: {name} must be a finite nonnegative number")
+        if not isinstance(e.get("benchmark", {}), dict):
+            raise ValueError(f"{label}: benchmark must be a table")
+        environment = e.get("environment", {})
+        if not isinstance(environment, dict) or any(
+                not key or "=" in key or "\0" in key or type(value) not in (str, int, float, bool)
+                or "\0" in str(value) for key, value in environment.items()):
+            raise ValueError(f"{label}: environment must contain scalar environment values")
         engines.append(Engine(
             id=i, key=e["key"], name=e.get("name", e["key"]), env=e["env"],
             command=list(e["command"]), output=e["output"], probe=list(e.get("probe", [])),
@@ -117,10 +177,12 @@ def load_registry(path: Path | None = None, python_override: dict | None = None)
 
 
 def render_template(template: str, values: dict) -> str:
-    out = template
-    for k, v in values.items():
-        out = out.replace("{" + k + "}", str(v))
-    return out
+    return re.sub(r"\{([^{}]+)\}", lambda match: str(values.get(match[1], match[0])), template)
+
+
+def has_markdown_content(text: str) -> bool:
+    """Comments alone are extraction metadata, rather than a usable reading."""
+    return bool(re.sub(r"<!--.*?-->", "", text, flags=re.S).strip())
 
 
 def _values(engine: Engine, reg: Registry, pdf: Path | None = None, out: Path | None = None) -> dict:
@@ -140,7 +202,75 @@ def _engine_environment(engine: Engine, values: dict) -> dict:
     return {**os.environ, "PATH": path, "PYTHONIOENCODING": "utf-8", **configured}
 
 
-def availability(engine: Engine, reg: Registry) -> tuple[bool, str]:
+def engine_definition(engine):
+    """Persist a registry definition without copying configured credentials."""
+    definition = asdict(engine)
+    definition["environment"] = {key: hashlib.sha256(value.encode()).hexdigest()
+                                 for key, value in engine.environment.items()}
+    return definition
+
+
+def effective_configuration(environment: dict, configured_values=(), extra_names=()) -> dict:
+    """Identify inherited settings and config bytes used by an engine.
+
+    Environment values are hashed so credentials in a vendor-prefixed setting
+    are never copied into saved provenance. Model directories are not traversed.
+    """
+    prefixes = ("MINERU_", "CUDA_", "HF_", "HUGGINGFACE_", "TORCH_", "DOCLING_",
+                "SURYA_", "MARKER_", "LLAMA_", "OMP_", "MKL_", "OPENBLAS_", "TOKENIZERS_",
+                "FAST_LAYOUT_", "FAST_ORDER_", "OCR_ERROR_", "DETECTOR_", "NUMEXPR_",
+                "TRANSFORMERS_", "MODELSCOPE_")
+    names = set(extra_names) | {"HOME", "PATH", "PYTHONPATH", "PYTHONHOME", "CONDA_PREFIX",
+                                "VIRTUAL_ENV", "XDG_CACHE_HOME", "XDG_CONFIG_HOME", "MODEL_CACHE_DIR"}
+    names.update(name for name in environment if name.startswith(prefixes))
+    selected = {name: environment.get(name) for name in sorted(names)}
+    candidates = [*configured_values, *selected.values()]
+    home = environment.get("HOME") or str(Path.home())
+    candidates.append(environment.get("MINERU_TOOLS_CONFIG_JSON") or str(Path(home) / "mineru.json"))
+    files = {}
+    for value in candidates:
+        if not isinstance(value, str) or not value or "\0" in value:
+            continue
+        path = Path(home) / value[2:] if value.startswith("~/") else Path(value).expanduser()
+        try:
+            if path.is_file():
+                digest = hashlib.sha256()
+                with path.open("rb") as stream:
+                    while chunk := stream.read(1024 * 1024):
+                        digest.update(chunk)
+                files[str(path)] = digest.hexdigest()
+        except (OSError, ValueError):
+            files["unreadable:" + hashlib.sha256(str(path).encode()).hexdigest()] = None
+    return {"environment": {name: hashlib.sha256(value.encode()).hexdigest() if value is not None else None
+                            for name, value in selected.items()}, "configuration_files": files}
+
+
+def registered_environment_report(engine, registry):
+    """Best-effort package metadata from the selected engine's interpreter."""
+    report = {"engine": engine.key, "interpreter": str(registry.env_python(engine.env)),
+              "python": None, "packages": {}}
+    code = ("import importlib.metadata as m,json,platform; packages={}; "
+            "names=('mineru','pymupdf4llm','pymupdf','docling','marker-pdf','surya-ocr','torch','numpy'); "
+            "installed={d.metadata.get('Name','').lower().replace('_','-'):d.version for d in m.distributions()}; "
+            "print(json.dumps({'python':platform.python_version(),'packages':"
+            "{name:installed[name] for name in names if name in installed}}))")
+    try:
+        with tempfile.TemporaryFile(mode="w+", encoding="utf-8", errors="replace") as log:
+            rc = _run_command([report["interpreter"], "-c", code], log,
+                              _engine_environment(engine, _values(engine, registry)), 10)
+            log.seek(0)
+            if rc:
+                raise ValueError(f"metadata command exited {rc}")
+            payload = json.loads(log.read())
+            if not isinstance(payload, dict):
+                raise ValueError("invalid runtime metadata")
+            report.update(payload)
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        report["note"] = f"runtime metadata unavailable: {exc}"
+    return report
+
+
+def availability(engine: Engine, reg: Registry, timeout=120) -> tuple[bool, str]:
     """Can this engine run here? Returns (ok, reason)."""
     py = reg.env_python(engine.env)
     if not py.exists():
@@ -151,14 +281,20 @@ def availability(engine: Engine, reg: Registry) -> tuple[bool, str]:
             return False, f"[paths].{key} is empty (not recorded)"
         if not Path(os.path.expanduser(val)).exists():
             return False, f"[paths].{key} = {val} does not exist"
+    values = _values(engine, reg)
+    environment = _engine_environment(engine, values)
+    executable = render_template(engine.command[0], values)
+    if not shutil.which(executable, path=environment["PATH"]):
+        return False, f"command executable not found or not executable: {executable}"
     if engine.probe:
         if engine.key not in reg._probe_cache:
-            values = _values(engine, reg)
             cmd = [render_template(c, values) for c in engine.probe]
             try:
-                proc = subprocess.run(cmd, capture_output=True, text=True, errors="replace", timeout=120,
-                                      env=_engine_environment(engine, values))
-                reg._probe_cache[engine.key] = (proc.returncode == 0, (proc.stderr or "").strip().splitlines()[-1:] or [""])
+                with tempfile.TemporaryFile(mode="w+", encoding="utf-8", errors="replace") as log:
+                    rc = _run_command(cmd, log, environment, validate_timeout(timeout))
+                    log.seek(0)
+                    tail = log.read().strip().splitlines()[-1:] or [""]
+                reg._probe_cache[engine.key] = (rc == 0, tail)
             except (OSError, subprocess.TimeoutExpired) as e:
                 reg._probe_cache[engine.key] = (False, [str(e)])
         ok, tail = reg._probe_cache[engine.key]
@@ -221,30 +357,52 @@ def _run_command(cmd: list[str], log, env: dict, timeout: float | None) -> int:
         return subprocess.run(cmd, stdout=log, stderr=subprocess.STDOUT, env=env, timeout=timeout).returncode
     # Place the launcher and its backend workers in their own process group.
     # Keep the launcher as our child until the whole group has been signalled.
-    with subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT, env=env, start_new_session=True) as proc:
+    nested = env.get("_PDFEXTRACT_MANAGED_ENGINE") == "1"
+    environment = {**env, "_PDFEXTRACT_MANAGED_ENGINE": "1"}
+    with subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT, env=environment,
+                          start_new_session=not nested) as proc:
         try:
             return proc.wait(timeout=timeout)
         except BaseException:
             try:
-                os.killpg(proc.pid, signal.SIGKILL)
+                if nested:
+                    log.write(f"Nested engine interrupted or timed out after {timeout} s\n")
+                    log.flush()
+                os.killpg(os.getpgrp() if nested else proc.pid, signal.SIGKILL)
             except ProcessLookupError:
                 pass
             raise
 
 
-def run_engine(engine: Engine, pdf: Path, out_dir: Path, reg: Registry, timeout: float | None = None,
+def run_engine(engine: Engine, pdf: Path, out_dir: Path, reg: Registry, timeout: float | None = DEFAULT_TIMEOUT,
                log_path: Path | None = None) -> RunResult:
+    """Keep an engine-local filesystem/configuration failure inside its attempt."""
+    timeout = validate_timeout(timeout)
+    started = time.time()
+    try:
+        return _run_engine(engine, pdf, out_dir, reg, timeout, log_path)
+    except (OSError, ValueError, RuntimeError) as exc:
+        return RunResult(engine.key, False, time.time() - started, None,
+                         f"engine attempt failed: {type(exc).__name__}: {exc}")
+
+
+def _run_engine(engine: Engine, pdf: Path, out_dir: Path, reg: Registry, timeout: float,
+                log_path: Path | None) -> RunResult:
     """Run one engine on one PDF; the engine's Markdown ends at its `output`
     template path. stdout/stderr go to log_path (default <out>/<stem>.<key>.log)."""
-    ok, why = availability(engine, reg)
+    timeout = validate_timeout(timeout)
+    ok, why = availability(engine, reg, timeout=min(timeout, 120))
     if not ok:
         return RunResult(engine.key, False, 0.0, None, f"unavailable: {why}")
     pdf, out_dir = Path(pdf), Path(out_dir)
-    out_dir.mkdir(parents=True, exist_ok=True)
     vals = _values(engine, reg, pdf, out_dir)
     cmd = [render_template(c, vals) for c in engine.command]
     md_path = Path(render_template(engine.output, vals))
     sidecar = Path(render_template(engine.sidecar, vals)) if engine.sidecar else None
+    for artifact in (md_path, sidecar):
+        if artifact is not None and not artifact.resolve().is_relative_to(out_dir.resolve()):
+            return RunResult(engine.key, False, 0.0, None, f"output outside engine directory: {artifact}")
+    out_dir.mkdir(parents=True, exist_ok=True)
     # The low-level CLI and bench callers can reuse an engine directory.
     previous_md = _file_version(md_path)
     previous_sidecar = _file_version(sidecar) if sidecar else None
@@ -263,12 +421,19 @@ def run_engine(engine: Engine, pdf: Path, out_dir: Path, reg: Registry, timeout:
     if log_path.exists():
         lines = log_path.read_text(encoding="utf-8", errors="replace").strip().splitlines()
         tail = "\n".join(lines[-5:])
+    for artifact in (md_path, sidecar):
+        if artifact is not None and not artifact.resolve().is_relative_to(out_dir.resolve()):
+            return RunResult(engine.key, False, elapsed, None,
+                             f"output outside engine directory: {artifact}", None, cmd, tail)
     if rc == 0 and md_path.is_file():
         if _file_version(md_path) == previous_md:
             return RunResult(engine.key, False, elapsed, None, "existing Markdown was not updated", None, cmd, tail)
-        with md_path.open(encoding="utf-8") as markdown:
-            if not any(line.strip() for line in markdown):
-                return RunResult(engine.key, False, elapsed, md_path, "empty Markdown", None, cmd, tail)
+        try:
+            text = md_path.read_text(encoding="utf-8")
+        except (OSError, UnicodeError) as exc:
+            return RunResult(engine.key, False, elapsed, md_path, f"unreadable Markdown: {exc}", None, cmd, tail)
+        if not has_markdown_content(text):
+            return RunResult(engine.key, False, elapsed, md_path, "empty or comment-only Markdown", None, cmd, tail)
         fresh_sidecar = None
         if sidecar and sidecar.is_file() and _file_version(sidecar) != previous_sidecar:
             fresh_sidecar = sidecar
@@ -293,25 +458,31 @@ def describe(reg: Registry) -> str:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--registry", type=Path, help="override the configured engine registry")
     ap.add_argument("--select", help="resolve a selection (0, 1,3, keys, all) and print it")
     ap.add_argument("--run", help="run these engines (selection syntax) on --pdf into --out")
     ap.add_argument("--pdf", type=Path)
     ap.add_argument("--out", type=Path, default=Path("extracted"))
-    ap.add_argument("--timeout", type=float, help="seconds per engine run")
+    ap.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT, help="seconds per engine run (default: 3600)")
     return ap
 
 
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
-    reg = load_registry(args.registry)
+    try:
+        validate_timeout(args.timeout)
+        reg = load_registry(args.registry)
+        selection = parse_selection(args.run, reg) if args.run else None
+    except (OSError, ValueError) as err:
+        print(f"error: {err}", file=sys.stderr)
+        return 1
     if args.run:
         if not args.pdf:
             print("error: --run needs --pdf", file=sys.stderr)
             return 1
         results = []
-        for e in parse_selection(args.run, reg):
+        for e in selection:
             print(f"[{e.id}] {e.key} ...", end=" ", flush=True)
             r = run_engine(e, args.pdf, args.out / e.key, reg, args.timeout)
             print(("ok" if r.ok else "FAILED") + f" in {r.elapsed:.0f}s" + (f" ({r.note})" if r.note else ""))

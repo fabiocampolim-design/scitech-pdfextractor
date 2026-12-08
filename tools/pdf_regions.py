@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 PDFEXTRACTOR contributors
 """Build retry PDFs and identify their engine, crop and raster evidence."""
-from dataclasses import asdict
 import hashlib
 import json
 import os
@@ -10,7 +9,7 @@ from pathlib import Path
 import pymupdf
 
 from book_extract import command_sources, configuration_files, digest_file, inventory, runtime_identity
-from engines import _engine_environment, _values
+from engines import _engine_environment, _values, effective_configuration, engine_definition
 
 ROOT = Path(__file__).resolve().parents[1]
 RETRY_SCHEMA = 1
@@ -34,7 +33,7 @@ def retry_identity(engine, registry, source_hash, locations, kind, *, force_ocr=
         kind=kind, force_ocr=force_ocr, full_pages=full_pages,
         matching_text=matching_text if full_pages else "",
         raster=raster_settings(dpi, color_mode) if force_ocr else None,
-        engine=asdict(engine), paths=registry.paths, interpreter=str(python),
+        engine=engine_definition(engine), paths=registry.paths, interpreter=str(python),
         interpreter_sha256=digest_file(python) if python.is_file() else None,
         runtime=runtime_identity(python, environment),
         command_sources={name: digest for name, digest in command_sources(engine, registry).items()
@@ -47,6 +46,9 @@ def retry_identity(engine, registry, source_hash, locations, kind, *, force_ocr=
             "tools/postprocess.py", "tools/latexnorm.py", "tools/figure_links.py",
             "pipeline/extract.py", "pipeline/engine_adapter.py")},
     )
+    effective = effective_configuration(environment, values.values(), engine.environment)
+    identity["effective_environment"] = effective["environment"]
+    identity["configuration_files"].update(effective["configuration_files"])
     key = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
     return key, identity
 
@@ -58,6 +60,15 @@ def prepare_regions(source, destination, locations, *, force_ocr=False, dpi=200,
         raster_settings(dpi, color_mode)
     pages, cues, sent = [], [], set()
     with pymupdf.open(source) as doc, pymupdf.open() as clipped:
+        if not isinstance(locations, list) or not locations:
+            raise ValueError("Choose at least one source region.")
+        for loc in locations:
+            box = loc.get("bbox") if isinstance(loc, dict) else None
+            if (not isinstance(loc, dict) or type(loc.get("page")) is not int or
+                    not 1 <= loc["page"] <= len(doc) or not isinstance(box, list) or len(box) != 4 or
+                    not all(type(n) in (float, int) and 0 <= n <= 1000 for n in box) or
+                    box[0] >= box[2] or box[1] >= box[3]):
+                raise ValueError("Choose a valid, nonempty source region inside its page.")
         for loc in locations:
             page = doc[loc["page"] - 1]
             width, height = page.rect.width, page.rect.height
@@ -102,7 +113,22 @@ def prepare_regions(source, destination, locations, *, force_ocr=False, dpi=200,
             else:
                 target = clipped.new_page(width=max(1, rect.width), height=max(1, rect.height))
                 if page.get_contents():
-                    target.show_pdf_page(target.rect, doc, page.number, clip=rect)
+                    # show_pdf_page clips rendering, but imports the complete
+                    # source text layer. Remove exterior text and image pixels
+                    # in a disposable page before handing it to other backends.
+                    with pymupdf.open() as native:
+                        native.insert_pdf(doc, from_page=page.number, to_page=page.number)
+                        selected = native[0]
+                        w, h = selected.rect.width, selected.rect.height
+                        outside = ([0, 0, w, rect.y0], [0, rect.y1, w, h],
+                                   [0, rect.y0, rect.x0, rect.y1], [rect.x1, rect.y0, w, rect.y1])
+                        for bounds in outside:
+                            area = pymupdf.Rect(bounds)
+                            if not area.is_empty:
+                                selected.add_redact_annot(area, fill=False, cross_out=False)
+                        selected.apply_redactions(images=2, graphics=0)
+                        with pymupdf.open(stream=native.tobytes(garbage=4), filetype="pdf") as cleaned:
+                            target.show_pdf_page(target.rect, cleaned, 0, clip=rect)
             pages.append(detail)
             sent.add(page.number)
         clipped.save(destination)

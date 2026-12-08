@@ -358,6 +358,59 @@ class ValidationStatusTests(unittest.TestCase):
         self.assertEqual((proc.returncode, report["n_unavailable"]), (2, 1))
         self.assertIsNone(report["items"][0]["flag"])
 
+    def test_invalid_render_settings_are_rejected_before_input_or_work_creation(self):
+        for dpi, threshold in [(-5, 0.5), (1000000, 0.5), (True, 0.5),
+                               (150, float("nan")), (150, float("inf")), (150, -1), (150, 2)]:
+            with self.subTest(dpi=dpi, threshold=threshold):
+                with self.assertRaisesRegex(ValueError, "dpi|threshold"):
+                    rt.check_elements(self.work / "missing.pdf", self.work / "missing.json",
+                                      self.work / "uncreated", dpi=dpi, threshold=threshold)
+        self.assertFalse((self.work / "uncreated").exists())
+
+    def test_cli_rejects_nonfinite_or_out_of_range_settings_without_writes(self):
+        for option, value in [("--dpi", "-5"), ("--dpi", "1000000"), ("--threshold", "nan"),
+                              ("--threshold", "inf"), ("--threshold", "-1"), ("--threshold", "2")]:
+            with self.subTest(option=option, value=value):
+                destination = self.work / "invalid-report.json"
+                proc = subprocess.run([sys.executable, str(ROOT / "tools" / "roundtrip.py"), "elements",
+                                       "--pdf", str(self.pdf), "--content-list", str(self.blocks),
+                                       "--out", str(destination), "--work", str(self.work / "uncreated"),
+                                       option, value], capture_output=True, text=True,
+                                      env={**os.environ, "PATH": str(self.work)})
+                self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+                self.assertIn(option[2:], proc.stderr)
+                self.assertFalse(destination.exists())
+                self.assertFalse((self.work / "uncreated").exists())
+
+    @unittest.skipUnless(importlib.util.find_spec("pymupdf") and _np() is not None, "pymupdf and numpy needed")
+    def test_native_render_error_keeps_a_failed_item_and_checks_later_formulas(self):
+        import pymupdf
+        rendered = self.work / "rendered.pdf"
+        with pymupdf.open() as doc:
+            doc.new_page().insert_text((40, 40), "Z")
+            doc.save(rendered)
+        calls = 0
+
+        def render(*args, **kwargs):
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                raise pymupdf.mupdf.FzErrorLimit("bounded synthetic native rendering failure")
+            return rendered
+
+        with mock.patch.object(rt.shutil, "which", return_value="/pdflatex"), \
+                mock.patch.object(rt, "render_latex", side_effect=render):
+            try:
+                report = rt.check_elements(self.pdf, self.blocks, self.work)
+            except pymupdf.mupdf.FzErrorBase as exc:
+                self.fail(f"A native renderer error escaped instead of being saved per item: {exc}")
+        self.assertEqual(report["status"], "failed")
+        self.assertEqual(report["items"][0]["status"], "failed")
+        self.assertIn("native rendering failure", report["items"][0]["error"])
+        self.assertTrue(report["items"][0]["flag"])
+        self.assertEqual(report["n_checked"], 5)
+        json.dumps(report, allow_nan=False)
+
 
 @unittest.skipUnless(shutil.which("pdflatex") and _np() is not None, "pdflatex and numpy needed")
 class ElementRoundTripTests(unittest.TestCase):
@@ -381,6 +434,25 @@ class ElementRoundTripTests(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which("pandoc") and shutil.which("xelatex"), "pandoc and xelatex needed")
 class DocumentRoundTripTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("pandoc") and shutil.which("xelatex") and shutil.which("bwrap"),
+                         "pandoc, xelatex and bwrap needed")
+    def test_reference_and_html_images_are_removed_before_text_roundtrip(self):
+        import pymupdf
+        with tempfile.TemporaryDirectory() as temporary:
+            work = Path(temporary)
+            pdf = work / "source.pdf"
+            with pymupdf.open() as source:
+                source.new_page().insert_text((40, 40), "Measured value 42")
+                source.save(pdf)
+            md = work / "reading.md"
+            md.write_text('Measured value 42\n\n![plot][fig]\n\n[fig]: missing.png\n\n<img src="also-missing.png">')
+            report = rt.check_document(pdf, md, work)
+            self.assertEqual(report["status"], "completed", report["error"])
+            self.assertEqual(report["number_occurrence_recall"], 1)
+            prepared, = work.glob("document-*/roundtrip.md")
+            self.assertNotIn("![plot][fig]", prepared.read_text())
+            self.assertNotIn("<img", prepared.read_text())
+
     def test_f01_golden_compiles_and_recalls_words(self):
         if importlib.util.find_spec("pymupdf") is None:  # pragma: no cover
             self.skipTest("pymupdf not installed")
@@ -388,6 +460,22 @@ class DocumentRoundTripTests(unittest.TestCase):
         rep = rt.check_document(FX / "pdf" / "F01_formulas.pdf", FX / "golden" / "F01_formulas.md", work)
         self.assertTrue(rep["compiled"], rep["error"])
         self.assertGreaterEqual(rep["word_recall"], 0.9)
+
+    @unittest.skipUnless(importlib.util.find_spec("pymupdf"), "pymupdf needed")
+    def test_generated_page_number_does_not_replace_a_missing_scientific_number(self):
+        import pymupdf
+        with tempfile.TemporaryDirectory() as temp:
+            work = Path(temp)
+            pdf, md = work / "source.pdf", work / "reading.md"
+            with pymupdf.open() as doc:
+                doc.new_page().insert_text((45, 45), "Measured sample count was 1 and nothing else apparently")
+                doc.save(pdf)
+            md.write_text("Measured sample count was and nothing else apparently")
+            report = rt.check_document(pdf, md, work)
+            self.assertTrue(report["compiled"], report["error"])
+            self.assertEqual(report["number_recall"], 0.0)
+            self.assertEqual(report["number_occurrence_recall"], 0.0)
+            self.assertEqual(report["missing_number_occurrences"], {"1": 1})
 
 
 if __name__ == "__main__":

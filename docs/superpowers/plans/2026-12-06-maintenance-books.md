@@ -1,5 +1,8 @@
 # Maintenance and books implementation plan
 
+Historical implementation record. Public naming was subsequently resolved as
+SciTech PDF Extractor; current contracts are in [AGENTS.md](../../../AGENTS.md).
+
 > **For agentic workers:** Use the debugging and TDD workflows for behavior changes, and an independent whole-change review before completion. Track each task below.
 
 **Goal:** Finish R12–R17, then safe resumable extraction for books, then A2–A4.

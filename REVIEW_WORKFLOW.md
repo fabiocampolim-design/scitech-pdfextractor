@@ -1,5 +1,8 @@
 # Section review and engine retries
 
+Dated workflow decision record. For current commands, controls and limitations,
+use [the maintained reader guide](docs/USER_MANUAL.md#whole-paper-review).
+
 Confirmed workflow · 1 December 2026
 
 The maintained Linux reader implements the workflow below. Open it with `python pipeline/review.py results/paper.md`. Unlocated items stay beside their preceding item and carry an uncertain-position label until placed on the source. [Reader guide](docs/USER_MANUAL.md#whole-paper-review)

@@ -34,19 +34,24 @@ class WorkerFixture(unittest.TestCase):
 class WorkerContractTests(WorkerFixture):
     def test_missing_isolation_does_not_launch_a_host_process(self):
         with mock.patch.object(worker.shutil, "which", return_value=None), \
-                mock.patch.object(worker.subprocess, "run") as run:
+                mock.patch.object(worker.subprocess, "Popen") as run:
             with self.assertRaisesRegex(worker.IsolationUnavailable, "bubblewrap"):
                 worker.run_isolated(["/usr/bin/true"], self.job, timeout=5)
         run.assert_not_called()
 
-    def test_rejected_namespace_is_unavailable_without_a_second_launch(self):
-        failed = subprocess.CompletedProcess([], 1, "", "bwrap: Creating new namespace failed")
-        with mock.patch.object(worker.shutil, "which", side_effect=lambda name: "/usr/bin/bwrap"
-                               if name == "bwrap" else name), \
-                mock.patch.object(worker.subprocess, "run", return_value=failed) as run:
+    def test_rejected_namespace_is_unavailable_without_launching_the_selected_tool(self):
+        rejected = self.root / "bwrap"
+        rejected.write_text("#!/bin/sh\necho 'bwrap: Creating new namespace failed' >&2\nexit 1\n")
+        rejected.chmod(0o755)
+        marker = self.root / "unsafe-launch"
+        selected = self.root / "selected-tool"
+        selected.write_text(f"#!/bin/sh\ntouch '{marker}'\n")
+        selected.chmod(0o755)
+        with mock.patch.object(worker.shutil, "which", side_effect=lambda name: str(rejected)
+                               if name == "bwrap" else name):
             with self.assertRaisesRegex(worker.IsolationUnavailable, "namespace"):
-                worker.run_isolated(["/usr/bin/true"], self.job, timeout=5)
-        self.assertEqual(run.call_count, 1)
+                worker.run_isolated([str(selected)], self.job, timeout=5)
+        self.assertFalse(marker.exists())
 
     def test_private_symlink_cannot_redirect_worker_preparation(self):
         private = self.root / "private"
@@ -172,6 +177,27 @@ subprocess.Popen([sys.executable, '-c',
         self.assertEqual(result.returncode, 0, result.stderr)
         time.sleep(0.8)
         self.assertFalse((self.job / "late.txt").exists(), "a descendant survived a completed worker")
+
+    def test_stdout_and_stderr_share_a_bounded_capture_budget(self):
+        script = "import os\nos.write(1, b'a' * 3000)\nos.write(2, b'b' * 3000)\n"
+        with mock.patch.object(worker, "MAX_OUTPUT_BYTES", 4096, create=True):
+            with self.assertRaisesRegex(RuntimeError, "output.*budget"):
+                self.run_script(script)
+
+    def test_total_job_budget_counts_multiple_individually_small_files(self):
+        script = "import pathlib\nfor name in ['one', 'two']:\n pathlib.Path(name).write_bytes(b'x' * 24576)\n"
+        with mock.patch.object(worker, "MAX_JOB_BYTES", 32768, create=True):
+            with self.assertRaisesRegex(RuntimeError, "job.*budget"):
+                self.run_script(script)
+
+    def test_child_inherits_address_space_file_and_cpu_limits(self):
+        script = "import json,resource\nprint(json.dumps([resource.getrlimit(k)[1] for k in [resource.RLIMIT_AS, resource.RLIMIT_FSIZE, resource.RLIMIT_CPU]]))\n"
+        with mock.patch.object(worker, "MAX_ADDRESS_SPACE", 134217728, create=True), \
+                mock.patch.object(worker, "MAX_FILE_BYTES", 32768, create=True), \
+                mock.patch.object(worker, "MAX_CPU_SECONDS", 2, create=True):
+            result = self.run_script(script)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout), [134217728, 32768, 2])
 
 
 if __name__ == "__main__":

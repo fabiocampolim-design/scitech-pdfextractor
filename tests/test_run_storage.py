@@ -143,6 +143,22 @@ class RunStorageTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.runs(generated), [])
 
+    def test_batch_does_not_reextract_previous_output_roots(self):
+        previous = self.inputs / "old-output/documents" / ("a" * 64) / "runs/old/parts/part.pdf"
+        previous.parent.mkdir(parents=True)
+        previous.write_bytes(b"derived PDF")
+        result = self.invoke(self.inputs)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.runs(previous), [])
+
+    def test_invalid_arguments_have_exit_one_without_creating_output(self):
+        for flag in ("--no-such-flag", "--retries=bad", "--part-pages=bad"):
+            with self.subTest(flag=flag):
+                result = subprocess.run([sys.executable, str(CLI), str(self.pdf), "--out", str(self.out), flag],
+                                        capture_output=True, text=True, timeout=30)
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertFalse(self.out.exists())
+
     def test_direct_mineru_rerun_without_blocks_keeps_each_draft_complete(self):
         mineru = self.root / "mineru"
         mineru.write_text(f"#!{sys.executable}\n" + (

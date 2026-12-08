@@ -74,6 +74,18 @@ class MinerULaunchTests(unittest.TestCase):
                 self.assertTrue((self.out / "paper.raw.md").is_file())
                 self.assertFalse(md.with_suffix(".compare.md").exists())
 
+    def test_custom_registered_adapter_can_choose_language_retries_and_sidecar_policy(self):
+        mineru = self.engine / "mineru"
+        mineru.write_text(mineru.read_text().replace("'registered' + ' '", "sys.argv[sys.argv.index('-l')+1] + ' '"))
+        contents = self.registry.read_text().replace('"{pdf}", "{out}"]',
+                                                    '"{pdf}", "{out}", "--lang", "en", "--retries", "0", "--no-blocks"]')
+        self.registry.write_text(contents)
+        result = self.invoke("--engines", "mineru")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        markdown = (self.out / "paper.md").resolve()
+        self.assertEqual(markdown.read_text().strip(), "en configured model")
+        self.assertFalse(markdown.with_suffix(".blocks.json").exists())
+
     def test_missing_registered_binary_never_runs_the_callers_mineru(self):
         (self.engine / "mineru").unlink()
         res = self.invoke("--engines", "mineru", "--registry", str(self.registry))

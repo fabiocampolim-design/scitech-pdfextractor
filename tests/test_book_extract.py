@@ -9,6 +9,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import pymupdf
 
@@ -121,6 +122,8 @@ class BookExtractionTests(unittest.TestCase):
                 self.assertTrue(image.is_file(), image)
                 self.assertTrue(image.resolve().is_relative_to(path.parent.resolve()))
         self.assertFalse(md.with_suffix(".raw.md").exists())
+        cleanup = json.loads((self.out / "book.cleanup.json").read_text())
+        self.assertTrue((self.out / cleanup["source_markdown"]).is_file())
         first = record["book"]["parts"][0]["engines"]["mineru"]
         self.assertEqual(first["producer_run_id"], record["run_id"])
         raw_blocks = path.parent / first["directory"] / "part.raw.blocks.json"
@@ -180,8 +183,8 @@ class BookExtractionTests(unittest.TestCase):
         for image in images(text, definitions([text])):
             self.assertTrue((latest.parent / unquote(image.url)).is_file())
 
-    def test_resume_is_explicit_and_pdf_registry_interpreter_and_raw_settings_invalidate_it(self):
-        for change in ("no-resume", "pdf", "registry", "interpreter", "keep-raw", "range"):
+    def test_resume_is_explicit_and_pdf_registry_interpreter_and_range_settings_invalidate_it(self):
+        for change in ("no-resume", "pdf", "registry", "interpreter", "range"):
             with self.subTest(change=change):
                 self.out = self.root / change
                 self.write_registry()
@@ -200,8 +203,6 @@ class BookExtractionTests(unittest.TestCase):
                     self.write_registry("changed engine command")
                 elif change == "interpreter":
                     self.write_registry(interpreter=str(Path(sys.executable).parent / ".." / "bin" / "python"))
-                elif change == "keep-raw":
-                    flags.append("--keep-raw")
                 else:
                     flags[1] = "2-3"
                 result = self.invoke(*flags)
@@ -304,7 +305,7 @@ class BookExtractionTests(unittest.TestCase):
         first = self.invoke("--pages", "1-2", "--lang", "ch", "--keep-raw", engines="0", env=env)
         self.assertEqual(first.returncode, 0, first.stderr)
         second = self.invoke("--pages", "1-2", "--lang", "ch", "--keep-raw", "--resume", engines="0", env=env)
-        self.assertEqual(second.returncode, 0, second.stderr)
+        self.assertEqual(second.returncode, 0, second.stdout + second.stderr)
         self.assertEqual(len(self.calls()), 1)
         third = self.invoke("--pages", "1-2", "--lang", "en", "--keep-raw", "--resume", engines="0", env=env)
         self.assertEqual(third.returncode, 0, third.stderr)
@@ -318,6 +319,41 @@ class BookExtractionTests(unittest.TestCase):
         self.assertTrue((folder / "images" / "plot one.png").is_file())
         self.assertEqual(json.loads((folder / "part.raw.blocks.json").read_text())[-1]["img_path"],
                          "images/plot one.png")
+
+    def test_resume_retries_primary_when_a_direct_part_previously_fell_back_to_quick(self):
+        binary_dir = self.root / "fallback-bin"
+        binary_dir.mkdir()
+        mineru = binary_dir / "mineru"
+        mineru.write_text(f"#!{sys.executable}\n" +
+            "import pathlib,subprocess,sys\n"
+            "pdf = pathlib.Path(sys.argv[sys.argv.index('-p')+1])\n"
+            "out = pathlib.Path(sys.argv[sys.argv.index('-o')+1]) / pdf.stem / 'auto'\n" +
+            f"subprocess.run([sys.executable,{str(self.worker)!r},str(pdf),str(out),'mineru',{str(self.control)!r},'native'],check=True)\n" +
+            "(out / 'assets').rename(out / 'images')\n"
+            "md = out / (pdf.stem+'.md')\n"
+            "md.write_text(md.read_text().replace('assets/', 'images/'))\n"
+            "(out / (pdf.stem+'_content_list.json')).write_text((out / (pdf.stem+'.blocks.json')).read_text().replace('assets/', 'images/'))\n")
+        mineru.chmod(0o755)
+        quick_stub = self.root / "pymupdf4llm.py"
+        quick_stub.write_text("import pymupdf\ndef to_markdown(pdf):\n    with pymupdf.open(pdf) as doc:\n        return '\\n\\n'.join(page.get_text() for page in doc)\n")
+        env = {"PATH": str(binary_dir) + os.pathsep + os.environ["PATH"], "PYTHONPATH": str(self.root)}
+        failure = self.control / "mineru-3.fail"
+        failure.touch()
+        flags = ["--part-pages", "2", "--fallback", "--retries", "0"]
+        first = self.invoke(*flags, engines="0", env=env)
+        self.assertEqual(first.returncode, 2, first.stderr)
+        self.assertEqual(len(self.calls()), 2)
+        initial = json.loads(self.records()[0].read_text())
+        fallback = initial["book"]["parts"][1]["engines"]["direct"]
+        self.assertTrue(fallback["ok"], fallback["note"])
+        self.assertEqual(fallback["engine"], "quick")
+        failure.unlink()
+        second = self.invoke(*flags, "--resume", engines="0", env=env)
+        self.assertEqual(second.returncode, 0, second.stdout + second.stderr)
+        self.assertEqual(len(self.calls()), 3)
+        latest = json.loads(self.records()[-1].read_text())
+        self.assertEqual(latest["engine"], "mineru")
+        self.assertFalse(latest["book"]["parts"][1]["engines"]["direct"]["reused"])
 
     def test_changed_missing_and_symlinked_part_evidence_is_rerun(self):
         for change in ("markdown", "blocks", "asset", "missing", "symlink", "directory-link", "part-link", "run-link", "checkpoint"):
@@ -411,6 +447,21 @@ class BookExtractionTests(unittest.TestCase):
         self.assertFalse((original.parent / "book.md").exists())
         self.assertFalse((self.out / "book.md").exists())
         self.assertEqual(len(list(original.parent.glob("parts/*/*/part.json"))), 2)
+
+    def test_failed_comparison_diagnostic_keeps_completed_book_and_engine_metadata(self):
+        sys.path.insert(0, str(ROOT / "pipeline"))
+        import extract
+        with patch("compare.compare", side_effect=ValueError("broken comparison")):
+            result = extract.main([str(self.pdf), "--out", str(self.out), "--registry", str(self.registry),
+                                   "--engines", "all", "--pages", "1-2", "--quiet"])
+        self.assertEqual(result, 0)
+        record_path, = self.records()
+        record = json.loads(record_path.read_text())
+        self.assertEqual(record["status"], "succeeded")
+        self.assertEqual(record["engine"], "mineru")
+        self.assertEqual(len(record["engines"]), 2)
+        self.assertIn("comparison unavailable", record["note"])
+        self.assertTrue((record_path.parent / record["markdown"]).is_file())
 
     def test_reference_and_html_images_keep_all_local_destinations_portable(self):
         self.worker.write_text(self.worker.read_text() +

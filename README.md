@@ -16,11 +16,11 @@ share it) and the `.blocks.json` sidecar.
 ## Why this exists
 
 Reading the literature with an AI assistant only works if the assistant is
-reading the *right* text. Text-layer dumps turn every formula into noise and
-every table into one cell; the strong parsers need an 8 GB GPU and Linux.
+reading the *right* text. Text-layer extraction can lose mathematical notation,
+table structure and reading order; available engines have different resource needs.
 This tool takes an extractor that runs on a laptop with a small (or no)
 GPU, wraps it, repairs what can be repaired, and — the part
-that was missing everywhere — puts a number on the result. The fixture suite
+measures the result against generated fixtures. The fixture suite
 was born from checking real extractions by eye and finding split accents,
 tokenised numbers and a lost bra-ket: every one of those is now a test.
 
@@ -87,8 +87,9 @@ conservative text-layer warnings for inspection; saved approvals stand.
 On a configured Linux workstation, call the extractor from any project with Python 3.11 or newer. PDFEXTRACTOR looks up the engine interpreter and its model configuration.
 
 ```bash
-python3 "$HOME/Projects/PDFEXTRACTOR/pipeline/extract.py" paper.pdf --engines mineru --out results
-python3 "$HOME/Projects/PDFEXTRACTOR/pipeline/extract.py" papers/ --engines all --out results
+PDFEXTRACT_HOME="/absolute/path/to/scitech-pdfextractor"  # your checkout
+python3 "$PDFEXTRACT_HOME/pipeline/extract.py" paper.pdf --engines mineru --out results
+python3 "$PDFEXTRACT_HOME/pipeline/extract.py" papers/ --engines all --out results
 ```
 
 The user registry lives at `~/.config/pdfextractor/engines.toml`. For direct MinerU extraction, activate its environment and omit `--engines` or use `--engines 0`. Run `python pipeline/extract.py --selftest` there to check that direct setup.
@@ -113,8 +114,12 @@ For books, use `--part-pages 20` and repeat with `--resume` after an
 interruption. Add `--pages 41-120` for an inclusive physical page interval.
 The launcher needs PyMuPDF for this mode. Completed parts are reused only
 after their input, settings and artifact fingerprints pass verification.
+`--timeout 3600` bounds each engine attempt. Changes to effective engine
+environment or model configuration invalidate reuse.
 Every invocation still creates a new run; combined coordinates keep the
 original PDF page numbers. [Books and page ranges](docs/USER_MANUAL.md#books-and-page-ranges)
+The latest filename shortcut may cover only a selected range; read `page_ranges`
+in its run record. Ambiguous filenames use their permanent run paths.
 
 ## What you get, as guarantees
 
@@ -134,9 +139,9 @@ original PDF page numbers. [Books and page ranges](docs/USER_MANUAL.md#books-and
   original reading and raw line number. A price such as `$5 per unit` stays
   in the prose when an inline formula follows it. Accent repair preserves
   link targets and image filenames while cleaning their visible labels.
-  Explicitly identified running headers
-  and footers can be removed while preserving a matching author byline.
-- **Every claim above is a test** (`tests/`, 40+ checks, Linux in CI) against a fixture suite generated from LaTeX sources with
+  A matching header or footer string alone cannot identify its occurrence;
+  uncertain furniture stays in the reading with a proposal.
+- **Regression checks** (`tests/`, Linux Python and browser CI, plus real compiler checks) use a fixture suite generated from LaTeX sources with
   known content (`tests/fixtures/spec.py`), plus a dated report of the
   reference machine's scores (`tests/fixtures/report.json`).
 - **Several engines, compared, never merged** (`--engines all`, or `1,3`,
@@ -150,6 +155,8 @@ original PDF page numbers. [Books and page ranges](docs/USER_MANUAL.md#books-and
   You can compare it with the source in the reader. If the primary draft is
   blank or contains only HTML comments, choose a replacement on the review
   page or with `--ref ENGINE` on the review or comparison CLI.
+  High similarity alone does not establish agreement: changed words, missing
+  sentences and short alternative readings remain visible for review.
 - **Engines are data**: `engines.toml` records each engine's command line,
   whether it OCRs, the GPU memory it needs, the licence of its weights and
   a dated benchmark; `tools/engines.py` says which ones can run on your
@@ -164,7 +171,7 @@ The maintained Linux CPU test runs all four engines on the same five PDFs.
 It checks delivered figure links, signed table cells and the empty-scan outcome,
 and reports equation fidelity and reading order by engine. [Linux CPU results](docs/LINUX_CPU_TEST.md)
 
-## Fixture scores, reference outputs extracted on 2026-12-06 (MinerU 3.4.5 `pipeline`, CPU)
+## Fixture scores, reference outputs extracted on 2026-12-08 (MinerU 3.4.5 `pipeline`, CPU)
 
 Run fixture tests and round-trip checks with a Python environment containing
 `requirements.txt` (including PyMuPDF and NumPy).
@@ -196,17 +203,7 @@ matrix row; two inline formulas on a two-column page came out as text; the
 Greek table had two columns merged; an "ff" ligature lost a letter in a
 heading. These are the open items, not a footnote.
 
-## Historical comparison on the Windows reference machine
-
-| | this tool | MinerU alone | Marker | Docling | cloud parsers (Mathpix, LlamaParse, Mistral OCR) |
-|---|---|---|---|---|---|
-| runs on Windows, CPU, 4 GB GPU | yes | yes (`pipeline` backend) | fast mode via llama.cpp, fragile | slow with the formula enricher | uploads your PDFs |
-| tables with merged cells | yes (MinerU) | yes | columns over-split | nested headers weak | good; one was caught altering numbers |
-| formulas | MinerU + readable rewrite + per-formula render check | tokenised | cleanest raw LaTeX; weights under a revenue-capped licence | enricher needed | good |
-| block positions | `.blocks.json` | `content_list.json` | JSON with bbox | provenance | varies |
-| measures its own output | fixture suite + round trips | no | its own benchmark score | docling-eval framework | no |
-
-For the maintained Linux checkout, the four-engine CPU test records the actual
+The dated four-engine Linux CPU test records the actual
 equations, table grids, section order and figure delivery on common inputs. [Linux CPU results](docs/LINUX_CPU_TEST.md)
 
 ## The difficult set (`bench/`)
@@ -219,7 +216,8 @@ block with eight authors, a Greek-symbol table — by public identifier and
 page range; the copies stay on the owner's disk. `bench/run.py` runs every
 available engine on them, `bench/review.py` renders one page per document
 for a human check (critical spots first, with the page crop), and
-`bench/report.json` carries the numbers. The benchmark checks each engine’s
+`<outputs>/report.json` carries the current numbers; the committed
+`bench/report.json` is a historical snapshot. The benchmark checks each engine’s
 latest run record and uses its Markdown when that attempt succeeded. A failed rerun excludes
 that engine even if its earlier draft is still on disk. See `bench/README.md`.
 
@@ -238,10 +236,8 @@ Papers and annotations stay outside the checkout, with authorship recorded.
   on the fixtures (0.75–0.83 vs 0.33) but over-flags real journal pages
   set in Times (13 of 17 on a 1999 PRL, all compiling, none with a lost
   delimiter); until then read it as a ranking.
-- Reviewer verdicts on the difficult set (per spot: ok, wrong, missing)
-  turned into pass/fail tests that future engine versions are held to.
-- Marker as a recorded dependency (its llama.cpp server under the project
-  or a recorded location), or its removal from the registry.
+- More human-reviewed crop labels on the difficult set, extending the
+  fingerprinted private regression replay already available.
 - Post-processor: heading-level repair from the sidecar; Greek/CJK sanity
   pass on table cells; ligature repair with a word list (validated on the
   fixtures before it ships).
@@ -272,12 +268,15 @@ maintainer’s direction.
 
 ## Licence
 
-[Apache License 2.0](LICENSE) — see `LICENSE` and `NOTICE`. This project
+[Apache License 2.0](LICENSE) — see [NOTICE](NOTICE) and the
+[bundled reader library licences](review_ui/vendor/LICENSES.txt). This project
 contains no source code of the extractors it drives and redistributes none
 of their model weights: MinerU (MinerU Open Source License, Apache-2.0
 based), PyMuPDF (AGPL-3.0 or Artifex commercial), and the optional Marker
 engine (Apache-2.0 code, Open RAIL-M weights) are installed
-by you under their own terms. You may use, modify and redistribute this
+by you under their own terms. Docling is another optional external engine;
+its code and downloaded models retain their upstream terms. These dependency
+licences are separate from this repository's original code. You may use, modify and redistribute this
 project, including commercially, provided the licence and notice travel
 with it; contributions are accepted under the same terms (section 5).
 

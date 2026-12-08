@@ -164,25 +164,26 @@ def main() -> int:
     ap.add_argument("--no-tex", action="store_true", help="write .tex and truth only")
     ap.add_argument("--check", action="store_true", help="verify committed .tex/truth match the spec")
     args = ap.parse_args()
-    for d in (SRC, TRUTH, PDF, BUILD):
-        d.mkdir(parents=True, exist_ok=True)
+    if not args.check:
+        for d in (SRC, TRUTH, PDF, BUILD):
+            d.mkdir(parents=True, exist_ok=True)
     drift = []
     for fx in FIXTURES:
         tex, truth = render(fx)
         tex_path, truth_path = SRC / f"{fx['id']}.tex", TRUTH / f"{fx['id']}.json"
         truth_json = json.dumps(truth, ensure_ascii=False, indent=1) + "\n"
-        if args.check:
-            if not tex_path.exists() or tex_path.read_text(encoding="utf-8") != tex:
-                drift.append(tex_path.name)
-            if not truth_path.exists() or truth_path.read_text(encoding="utf-8") != truth_json:
-                drift.append(truth_path.name)
-            continue
-        tex_path.write_text(tex, encoding="utf-8", newline="\n")
-        truth_path.write_text(truth_json, encoding="utf-8", newline="\n")
+        expected = [(tex_path, tex), (truth_path, truth_json)]
         if fx["id"] == "F01_formulas":
             scan_truth = dict(truth, id="F01_formulas_scan", scanned=True)
-            (TRUTH / "F01_formulas_scan.json").write_text(
-                json.dumps(scan_truth, ensure_ascii=False, indent=1) + "\n", encoding="utf-8", newline="\n")
+            expected.append((TRUTH / "F01_formulas_scan.json",
+                             json.dumps(scan_truth, ensure_ascii=False, indent=1) + "\n"))
+        if args.check:
+            for path, contents in expected:
+                if not path.is_file() or path.read_text(encoding="utf-8") != contents:
+                    drift.append(path.name)
+            continue
+        for path, contents in expected:
+            path.write_text(contents, encoding="utf-8", newline="\n")
         if args.no_tex:
             continue
         if shutil.which("pdflatex") is None:

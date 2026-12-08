@@ -4,7 +4,8 @@ Hand this file to an AI agent (or read it yourself) before changing anything
 here. It is the contract: what exists, how it is built, how it is verified,
 and the rules that must not be broken. Keep it in sync with `README.md` and
 `docs/USER_MANUAL.md` whenever a feature changes — `tests/test_docs_guard.py`
-fails when a command-line flag drifts. (`SKILL.md` is the *other* agent
+checks public CLI flags in their owning AGENTS entry and manual section;
+README coverage is limited to the selftest pointer. (`SKILL.md` is the *other* agent
 file: it teaches an agent how to *use* the tool, not how to maintain it.)
 
 ## 1. What this repository is
@@ -19,9 +20,9 @@ SciTech PDF Extractor, published as `scitech-pdfextractor`.
 
 | Path | Role |
 |---|---|
-| `pipeline/extract.py` | the CLI. Flags: `input`, `--out`, `--quick`, `--lang`, `--retries`, `--fallback`, `--no-blocks`, `--raw`, `--keep-raw`, `--log-dir`, `--quiet`, `--verbose`, `--selftest`, `--engines` (`0` default, `1,3`, keys, `all`), `--registry`, `--pages`, `--part-pages`, `--resume`, `--version`; `build_parser()`, `environment_report()` and `run_multi()` exposed |
+| `pipeline/extract.py` | the CLI. Flags: `input`, `--out`, `--quick`, `--lang`, `--retries`, `--timeout`, `--fallback`, `--no-blocks`, `--raw`, `--keep-raw`, `--log-dir`, `--quiet`, `--verbose`, `--selftest`, `--engines` (`0` default, `1,3`, keys, `all`), `--registry`, `--pages`, `--part-pages`, `--resume`, `--version`; `build_parser()`, `environment_report()` and `run_multi()` exposed |
 | `tools/book_extract.py` | Verified page-part checkpoints, resumable extraction and assembly with source-page coordinates and per-part provenance |
-| `tools/book_cleanup.py` | Carries raw part proposals into combined readings with explicit delivered locations; removes only furniture proven across source pages |
+| `tools/book_cleanup.py` | Carries raw part proposals into combined readings with explicit delivered locations; uncertain furniture occurrences remain proposals |
 | `tools/review_lines.py` | Source-local native PDF line warnings and verified native line movement; loads matching direct/registered/book evidence |
 | `tools/pdf_regions.py` | Builds native/raster retry PDFs and verifies source/crop/engine/runtime/config/artifact cache identities |
 | `tools/private_regressions.py` | Replays fingerprinted private crop labels with `--manifest` and `--out`; no bundled papers, labels or archived executable code |
@@ -29,15 +30,16 @@ SciTech PDF Extractor, published as `scitech-pdfextractor`.
 | `engines.toml` | the engine registry (data, not code): per engine `key`, `env`, `probe`, `command`, `output`, `sidecar`, `requires`, `ocr`, `formulas` (false: skipped at display-formula spots), `gpu_gb`, `gpu_optional_gb`, `licence`, `notes`, `[engines.benchmark]` (dated); `[paths]` (conda root, recorded binaries), `[python]` (env → interpreter overrides) |
 | `tools/engines.py` | `load_registry()`, `parse_selection()`, `availability()`, `run_engine()`, `render_template()`; CLI `--registry`, `--select`, `--run`, `--pdf`, `--out`, `--timeout` (no arguments: list engines with availability) |
 | `tools/compare.py` | `split_units()`, `align()`, `compare(mds, reference, blocks, skip_kinds)`, `critical_first()`, `render_report()`; CLI `engine=path.md …`, `--ref`, `--blocks`, `--no-formulas` (engines skipped at display-formula spots), `--out`, `--json`, `--title` |
-| `bench/` | the benchmark harness on a local difficult set: `manifest.toml` (public identifiers, page ranges, why each is hard), `local.toml` (gitignored: where the PDFs and outputs live), `run.py` (`--engines`, `--only`, `--timeout`, `--compare-only`, `--local`), `review.py` (`--only`, `--local`, `--outdir`: one HTML review page per document, critical spots first, with page crops; `--combined FILE`: one page for every document, critical spots and small crops, fit for sharing); outputs never committed |
-| `bench/check_release.py` | Checks all 20 Linux CPU engine and input combinations from the permanent run directories. See [test inputs, settings and expected outcomes](docs/LINUX_CPU_TEST.md). |
+| `bench/` | the benchmark harness on a local difficult set: `manifest.toml` (public identifiers, page ranges, why each is hard), `local.toml` (gitignored: where the PDFs and outputs live), `run.py` (`--engines`, `--only`, `--timeout`, `--compare-only`, `--force`, `--local`, `--registry`, `--report`), `review.py` (`--only`, `--local`, `--outdir`: one HTML review page per document, critical spots first, with page crops; `--combined FILE`: one page for every document, critical spots and small crops, fit for sharing); outputs never committed |
+| `bench/check_release.py` | Checks all 20 Linux CPU engine and input combinations from the permanent run directories; positional inputs/runs and `-o`/`--out` JSON report. See [test inputs, settings and expected outcomes](docs/LINUX_CPU_TEST.md). |
 | `tools/figure_links.py` | Rewrites local image URLs for each delivered Markdown copy and resolves native MinerU image names against its retained assets. |
-| `pipeline/environment.yml`, `pipeline/setup.ps1` | conda env `pdfextract` (mineru[core], pymupdf4llm, pdfplumber) |
+| `pipeline/environment.yml`, `pipeline/setup.ps1` | tested CPU conda spec (MinerU 3.4.5, six 1.17.0, PyMuPDF/4LLM 1.28.2, NumPy 2.4.6, torch 2.13.0+cpu, torchvision 0.28.0+cpu); historical Windows installer |
+| `tools/marker_service.py` | owned local fast-layout/OCR-error/llama.cpp services; `--llama-server`, `--models`, `--threads`, `--startup-timeout`, `--timeout`, then `--` and Marker command. Durable setup in `docs/INSTALL_LINUX.md`. |
 | `tools/latexnorm.py` | `tokens()`, `canonical()`, `similarity()`, `pretty()` — the LaTeX comparison and rewrite rules |
 | `tools/score.py` | `score(md, truth) -> dict`; CLI `--md`, `--truth`, `--json` |
 | `tools/postprocess.py` | `process(md, blocks) -> (md, report)`; CLI `markdown`, `--blocks`, `-o`/`--out`, `--no-latex`, `--no-accents`, `--no-furniture`, `--no-entities`, `--report`; `build_parser()` exposed |
 | `tools/roundtrip.py` | `elements` (`--pdf`, `--content-list`, optional delivered `--md`, `--out`, `--dpi`, `--threshold`, `--work`) and `document` (`--pdf`, `--md`, `--out`, `--work`) |
-| `tools/isolated_worker.py` | Fail-closed Linux bubblewrap worker for TeX/Pandoc; no network or private host files, read-only runtime, writable job only |
+| `tools/isolated_worker.py` | Fail-closed Linux bubblewrap worker for TeX/Pandoc; no network or host home/config, read-only public runtime, writable bounded job only |
 | `tests/fixtures/spec.py` | the single source of every fixture (LaTeX source AND truth derive from it) |
 | `tests/fixtures/build_fixtures.py` | `--no-tex`, `--check`; writes `src/*.tex`, `truth/*.json`, `pdf/*.pdf` (+ the rasterised scan) |
 | `tests/fixtures/run_fixtures.py` | `--score-only`, `--refresh-golden`, `--only`, `--source`; writes `report.json` |
@@ -49,7 +51,7 @@ SciTech PDF Extractor, published as `scitech-pdfextractor`.
 | `docs/ROUNDTRIP.md` | how quality is checked and how blocks are located on the page |
 | `docs/experiments/ensemble/` | archived MinerU + Marker merge experiment; not part of the product; its own README |
 | `scripts/watch_upstream.py` | weekly upstream watch of MinerU (`--weekly`, `--snapshot`, `--state-dir`, `--outdir`, `--log-dir`, `--quiet`, `--version`); `scripts/register_watch_task.ps1` schedules it |
-| `SKILL.md` | the agent skill; the installed copy (`~/.claude/skills/pdf-extract/SKILL.md`) must stay byte-identical |
+| `SKILL.md` | the agent skill; if installed at `~/.claude/skills/pdf-extract/SKILL.md`, that optional copy must stay byte-identical |
 
 ## 2. Data contracts
 
@@ -58,6 +60,11 @@ under the output root for each extraction. `tools/run_storage.py` hashes the
 input snapshot, records the run in `run.json` and publishes shortcuts for
 unambiguous filenames. Read the run record before consuming a draft or its
 sidecar. Engine output directories must belong to the current run.
+Only usable, non-comment Markdown can supply a primary draft. A later engine
+or comparison failure must preserve earlier successful attempts and artifacts.
+`--timeout` is finite positive seconds per attempt (default 3600), including
+each part and direct Quick. Timeouts and interrupts terminate the attempt's
+process group. Explicit argument errors use exit 1 before creating output.
 
 Book mode uses `--pages START-END` (physical PDF pages, one-based inclusive),
 `--part-pages N` and optional verified reuse with `--resume`. Validate the
@@ -68,21 +75,27 @@ alternatives must cover the same range (an explicit full range is equivalent
 to an older whole-document run).
 
 Completed parts are reusable only with matching source, range, settings,
-engine configuration and verified artifact fingerprints. Copy reused evidence
+engine configuration and verified artifact fingerprints. Identity includes
+hashes of the effective vendor/runtime environment and config files, including
+the default MinerU JSON. Hash secret values instead of storing them.
+Copy reused evidence
 into the new run and retain the actual original producer run IDs. Combined
 Markdown and sidecars use current-run assets and original page indexes.
 Only an engine successful on every part can supply a whole-book reading.
 Failed/incomplete alternatives retain their part evidence. A partial book
 must not publish a successful draft. `--raw` is rejected in book mode;
-`--keep-raw` retains untouched native files per part, without an assembled
-raw shortcut. Earlier reviewed runs stay independent.
+native raw evidence is retained per part regardless of `--keep-raw`, without
+an assembled raw shortcut. Toggling that flag alone does not invalidate a part.
+Fallback output has its own producer/configuration identity and cannot be reused
+as a successful primary-engine checkpoint. Earlier reviewed runs stay independent.
 
 Assembled MinerU cleanup retains each proposal's original `line` and
 `source_markdown` under its part. `delivered_line` or `delivered_range`
 locates it in the joined copy; uncertain repeated targets remain marked.
 `<name>.assembled.md` retains the joined pre-furniture draft and is not
-claimed as native engine output. Proven cross-part furniture cleanup uses
-the original block geometry and never alters native part files.
+claimed as native engine output. Cross-part furniture inspection uses original
+block geometry, preserves uncertain delivered occurrences as proposals and never
+alters native part files. All line/offset accounting uses LF boundaries.
 
 Explicit engine keys, numeric positions and `all` dispatch through the
 registry even if only MinerU is selected. The default and `--engines 0`
@@ -90,8 +103,11 @@ retain direct mode when MinerU is the default engine. Registered runs use
 the engine interpreter's bin directory and configured environment for both
 the probe and command. The built-in MinerU adapter pins the console script
 to that interpreter. `--registry` takes precedence over `PDFEXTRACT_REGISTRY`,
-the user config at `$XDG_CONFIG_HOME/pdfextractor/engines.toml` (default
+the user config at an absolute `$XDG_CONFIG_HOME/pdfextractor/engines.toml` (default
 `~/.config/pdfextractor/engines.toml`), and the shipped registry, in that order.
+Relative XDG_CONFIG_HOME is ignored. Registry engine keys are unique safe
+path components; output/sidecar templates must resolve within their engine's
+current-run directory. Registry commands are trusted executable configuration.
 
 For registry runs, validate explicit CLI options before creating output,
 logs or a run. Direct-only options are `--lang`, `--retries`, `--fallback`,
@@ -119,6 +135,11 @@ and `needs_decision`. Older reviews use their saved excerpt history, including
 undo. Existing approved sections retain their status on load.
 Navigation and the collapsible outline are browser interactions, separate from
 the saved revision and the reviewer's section order.
+Merging preserves unresolved flags from either excerpt. If either excerpt is
+included, the joined reading stays included with an explicit choice required
+when inclusion differs. Engine order is retained; uncertain geometry cannot
+silently reorder the delivered reading. Abandoned pending retries recover as
+interrupted when the owning process no longer exists.
 
 Fresh reviews check substantial native text lines within matched prose
 regions. Text repeated elsewhere does not prove the local line survived.
@@ -209,7 +230,9 @@ Identical grid dimensions break ties. `table_missing` and `table_extra` list
 1-based unmatched table positions in the truth and Markdown respectively.
 
 **Post-process report.** Counts include `latex`, `accents`, `furniture`,
-`entities`, `controls`, `lost_delimiters` and `pending_review`. The
+`entities`, `controls`, `lost_delimiters` and `pending_review`. `latex` counts
+applied changes; preserved controls produce proposals rather than repairs.
+Typed header/footer text matches remain proposals without occurrence proof. The
 `suggestions` array is persisted in `<name>.cleanup.json` with the source
 Markdown filename and 1-based raw line numbers. Pending edits preserve the
 engine reading. Cleanup distinguishes currency next to inline math, so prices
@@ -249,6 +272,12 @@ and E notation for numeric comparison. It preserves the printed mantissa
 digits and the original readings in `per_engine`.
 For prose and headings, pairwise agreement requires the same sequence
 of explicit English negation markers, including contracted forms of “not.”
+Similarity aligns readings; changed letter/digit content cannot be hidden as
+agreement. Short unmatched readings remain visible. Table-only alternatives
+do not meet the prose threshold. Table script roles, SI unit case and separated
+digits remain distinct. HTML expansion is capped at 10,000 cells; invalid spans
+produce local `diagnostics`/`table_diagnostics`. Engine readings remain literal;
+normalizing printed equation tags happens only in internal comparison keys.
 
 **Audit log** (`<out>/logs/extract-<stamp>.log`): version, command line,
 registry path, launcher `environment_report()` JSON, registered interpreter
@@ -264,6 +293,11 @@ and counted missing/extra token strings. Each observed token earns credit
 once. These are whole-document counts, not evidence of correct placement.
 Both render paths require Linux bubblewrap isolation. Unavailable isolation
 must never fall back to a compiler with host filesystem access.
+Automatic Pandoc page numbering is disabled. Render DPI is 36–600 and
+threshold finite within 0–1; validate before writes. Worker limits bound output
+capture, address space, CPU and file sizes, with a polling aggregate job limit.
+Public system runtime mounts remain readable; home directories and private
+host configuration are not exposed. Raw TeX is supported inside this boundary.
 
 Private regression inputs and inspected crop labels live outside the tree.
 The replay verifies every declared file's SHA-256 and containment before
@@ -296,6 +330,10 @@ A rewritten image path requires the separate raw block file from that run. The
 fixture runner stages all replacements, including the score report. The next
 invocation recovers an interrupted publication. Use `--score-only` separately
 to score saved outputs. A partial refresh preserves scores for unselected fixtures.
+Scoring-only and partial refreshes preserve producer metadata. Per-fixture
+`provenance` records extraction identity; `scoring` records its own timestamp,
+selection, versions and hashes. Fixture `--check` includes derived scan truth
+and must not create output directories.
 
 Change a fixture → edit `spec.py` only → `python
 tests/fixtures/build_fixtures.py` (needs pdflatex) → commit `src/`, `pdf/`,
@@ -303,7 +341,7 @@ tests/fixtures/build_fixtures.py` (needs pdflatex) → commit `src/`, `pdf/`,
 
 Release: bump `VERSION`, add the `CHANGELOG.md` section, update
 `CITATION.cff` (version, date), `python -m unittest discover -s tests`,
-pyflakes over `pipeline tools tests docs scripts`, annotated tag, GitHub
+pyflakes over `pipeline tools tests docs scripts bench`, annotated tag, GitHub
 Release from the changelog section.
 
 ## 4. Hard rules

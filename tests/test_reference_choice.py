@@ -4,10 +4,12 @@ import contextlib
 import io
 import hashlib
 import json
+import os
 from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import pymupdf
 
@@ -22,6 +24,10 @@ class ReferenceChoiceTests(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
+        registry = str(Path(__file__).resolve().parents[1] / "engines.toml")
+        environment = patch.dict(os.environ, {"PDFEXTRACT_REGISTRY": registry})
+        environment.start()
+        self.addCleanup(environment.stop)
         self.pdf = self.root / "paper.pdf"
         with pymupdf.open() as doc:
             doc.new_page().insert_text((60, 60), "Measured current")

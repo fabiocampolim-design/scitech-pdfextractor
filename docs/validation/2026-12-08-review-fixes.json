@@ -1,0 +1,381 @@
+{
+  "date": "2026-12-08",
+  "inputs": "Project-generated fixtures and controlled plot",
+  "engine_batch_exits": {
+    "quick": 2,
+    "docling": 0,
+    "marker": 0,
+    "mineru": 0
+  },
+  "checks": [
+    {
+      "engine": "mineru",
+      "case": "F01_formulas",
+      "sha256": "17e8f830b506127e6d604d5087dac3ba74ee838f32df58515365b0b0bdd89189",
+      "run_id": "20261208T031628.674272Z-89cb9468367040a5ba8ea64125c026c1",
+      "status": "succeeded",
+      "bytes": 1701,
+      "displays_found": 6,
+      "displays_exact": [
+        1,
+        3,
+        4,
+        5
+      ],
+      "errors": [],
+      "images": []
+    },
+    {
+      "engine": "mineru",
+      "case": "F01_formulas_scan",
+      "sha256": "533d795e9aec577b0a8a65acd2178f074604cdf052a742841ec698f3a166f06b",
+      "run_id": "20261208T031730.750571Z-cf64f833d180403499a36a57431ba516",
+      "status": "succeeded",
+      "bytes": 1706,
+      "displays_found": 6,
+      "displays_exact": [
+        1,
+        3,
+        4,
+        5
+      ],
+      "errors": [],
+      "images": []
+    },
+    {
+      "engine": "mineru",
+      "case": "F02_tables",
+      "sha256": "f5ab94f61a8bbd1e7815627ea2282fec44efe03223520858540909e091b2a9b3",
+      "run_id": "20261208T031836.126172Z-d384da601090477c81e5ab211fd7393b",
+      "status": "succeeded",
+      "bytes": 1760,
+      "errors": [],
+      "images": [],
+      "tables": [
+        {
+          "correct": 12,
+          "total": 12,
+          "mismatches": 0
+        },
+        {
+          "correct": 16,
+          "total": 16,
+          "mismatches": 0
+        },
+        {
+          "correct": 16,
+          "total": 16,
+          "mismatches": 0
+        }
+      ]
+    },
+    {
+      "engine": "mineru",
+      "case": "F05_furniture_twocol",
+      "sha256": "f2233ea7697e07224a2865548bffe68300ab0564ee5dd0905d8d42531566b808",
+      "run_id": "20261208T031921.212223Z-c296eb064b9a4796b05339f481cc8bfb",
+      "status": "succeeded",
+      "bytes": 2486,
+      "section_order": [
+        1,
+        2,
+        3
+      ],
+      "errors": [],
+      "images": [
+        {
+          "width": 401,
+          "height": 204
+        }
+      ]
+    },
+    {
+      "engine": "mineru",
+      "case": "plot_trial",
+      "sha256": "d0dd772c11a232e35f8e2af8d34710970cf275e0db01d9c14815e964efde8ca6",
+      "run_id": "20261208T032007.688078Z-d219a67b87bf4d36b91a4ed33925697a",
+      "status": "succeeded",
+      "bytes": 229,
+      "caption": true,
+      "errors": [],
+      "images": [
+        {
+          "width": 1123,
+          "height": 606
+        }
+      ]
+    },
+    {
+      "engine": "quick",
+      "case": "F01_formulas",
+      "sha256": "17e8f830b506127e6d604d5087dac3ba74ee838f32df58515365b0b0bdd89189",
+      "run_id": "20261208T030445.579534Z-35beba00b02b4d08b51432d7583b0575",
+      "status": "succeeded",
+      "bytes": 945,
+      "displays_found": 0,
+      "displays_exact": [],
+      "errors": [],
+      "images": []
+    },
+    {
+      "engine": "quick",
+      "case": "F01_formulas_scan",
+      "sha256": "533d795e9aec577b0a8a65acd2178f074604cdf052a742841ec698f3a166f06b",
+      "run_id": "20261208T030448.238662Z-335f3fc7fb1b47628a6ff4db08b7c5c6",
+      "status": "failed",
+      "expected_empty": true,
+      "errors": [],
+      "images": []
+    },
+    {
+      "engine": "quick",
+      "case": "F02_tables",
+      "sha256": "f5ab94f61a8bbd1e7815627ea2282fec44efe03223520858540909e091b2a9b3",
+      "run_id": "20261208T030449.764408Z-92cf346df9044e59931e36b24e1f782d",
+      "status": "succeeded",
+      "bytes": 1119,
+      "errors": [],
+      "images": [],
+      "tables": [
+        {
+          "correct": 12,
+          "total": 12,
+          "mismatches": 0
+        },
+        {
+          "correct": 16,
+          "total": 16,
+          "mismatches": 0
+        },
+        {
+          "correct": 10,
+          "total": 16,
+          "mismatches": 6
+        }
+      ]
+    },
+    {
+      "engine": "quick",
+      "case": "F05_furniture_twocol",
+      "sha256": "f2233ea7697e07224a2865548bffe68300ab0564ee5dd0905d8d42531566b808",
+      "run_id": "20261208T030451.548955Z-e31496280fd745bab6a3fea293e87b40",
+      "status": "succeeded",
+      "bytes": 2428,
+      "section_order": [
+        1,
+        3,
+        2
+      ],
+      "errors": [],
+      "images": []
+    },
+    {
+      "engine": "quick",
+      "case": "plot_trial",
+      "sha256": "d0dd772c11a232e35f8e2af8d34710970cf275e0db01d9c14815e964efde8ca6",
+      "run_id": "20261208T030453.031027Z-c4bf61b61d594cabba41361d48dbf74f",
+      "status": "succeeded",
+      "bytes": 299,
+      "caption": true,
+      "errors": [],
+      "images": []
+    },
+    {
+      "engine": "docling",
+      "case": "F01_formulas",
+      "sha256": "17e8f830b506127e6d604d5087dac3ba74ee838f32df58515365b0b0bdd89189",
+      "run_id": "20261208T030456.634913Z-2cd8b3f1c75d41ebaae56286e40288be",
+      "status": "succeeded",
+      "bytes": 1031,
+      "displays_found": 0,
+      "displays_exact": [],
+      "errors": [],
+      "images": []
+    },
+    {
+      "engine": "docling",
+      "case": "F01_formulas_scan",
+      "sha256": "533d795e9aec577b0a8a65acd2178f074604cdf052a742841ec698f3a166f06b",
+      "run_id": "20261208T030513.205486Z-a27b85a03bb6494f9503d4de8915d83b",
+      "status": "succeeded",
+      "bytes": 1013,
+      "displays_found": 0,
+      "displays_exact": [],
+      "errors": [],
+      "images": []
+    },
+    {
+      "engine": "docling",
+      "case": "F02_tables",
+      "sha256": "f5ab94f61a8bbd1e7815627ea2282fec44efe03223520858540909e091b2a9b3",
+      "run_id": "20261208T030557.740224Z-aede01a0b06b41be9de6f02b445a8a8f",
+      "status": "succeeded",
+      "bytes": 1783,
+      "errors": [],
+      "images": [],
+      "tables": [
+        {
+          "correct": 2,
+          "total": 12,
+          "mismatches": 10
+        },
+        {
+          "correct": 16,
+          "total": 16,
+          "mismatches": 0
+        },
+        {
+          "correct": 16,
+          "total": 16,
+          "mismatches": 0
+        }
+      ]
+    },
+    {
+      "engine": "docling",
+      "case": "F05_furniture_twocol",
+      "sha256": "f2233ea7697e07224a2865548bffe68300ab0564ee5dd0905d8d42531566b808",
+      "run_id": "20261208T030620.045741Z-b20a387c2fc8411fa75a2e13ab25ca9e",
+      "status": "succeeded",
+      "bytes": 4421,
+      "section_order": [
+        3,
+        1,
+        2
+      ],
+      "errors": [],
+      "images": [
+        {
+          "width": 290,
+          "height": 144
+        }
+      ]
+    },
+    {
+      "engine": "docling",
+      "case": "plot_trial",
+      "sha256": "d0dd772c11a232e35f8e2af8d34710970cf275e0db01d9c14815e964efde8ca6",
+      "run_id": "20261208T030637.349006Z-864f2c1ce7554c5a9df45ef583dd1118",
+      "status": "succeeded",
+      "bytes": 71892,
+      "caption": true,
+      "errors": [],
+      "images": [
+        {
+          "width": 803,
+          "height": 430
+        }
+      ]
+    },
+    {
+      "engine": "marker",
+      "case": "F01_formulas",
+      "sha256": "17e8f830b506127e6d604d5087dac3ba74ee838f32df58515365b0b0bdd89189",
+      "run_id": "20261208T030658.138374Z-e853412098a945fe9af805380356ad5e",
+      "status": "succeeded",
+      "bytes": 1608,
+      "displays_found": 6,
+      "displays_exact": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "errors": [],
+      "images": []
+    },
+    {
+      "engine": "marker",
+      "case": "F01_formulas_scan",
+      "sha256": "533d795e9aec577b0a8a65acd2178f074604cdf052a742841ec698f3a166f06b",
+      "run_id": "20261208T030837.142895Z-d4f9c849ef3f48e29bed4b6d496018eb",
+      "status": "succeeded",
+      "bytes": 1688,
+      "displays_found": 6,
+      "displays_exact": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "errors": [],
+      "images": []
+    },
+    {
+      "engine": "marker",
+      "case": "F02_tables",
+      "sha256": "f5ab94f61a8bbd1e7815627ea2282fec44efe03223520858540909e091b2a9b3",
+      "run_id": "20261208T031439.290250Z-299e1b2ddd3a45adb274a404727655a7",
+      "status": "succeeded",
+      "bytes": 1735,
+      "errors": [],
+      "images": [],
+      "tables": [
+        {
+          "correct": 0,
+          "total": 12,
+          "mismatches": 12
+        },
+        {
+          "correct": 16,
+          "total": 16,
+          "mismatches": 0
+        },
+        {
+          "correct": 1,
+          "total": 16,
+          "mismatches": 15
+        }
+      ]
+    },
+    {
+      "engine": "marker",
+      "case": "F05_furniture_twocol",
+      "sha256": "f2233ea7697e07224a2865548bffe68300ab0564ee5dd0905d8d42531566b808",
+      "run_id": "20261208T031536.035129Z-24099a1fc9c542f7a14edff0be4bcd1b",
+      "status": "succeeded",
+      "bytes": 2503,
+      "section_order": [
+        1,
+        2,
+        3
+      ],
+      "errors": [],
+      "images": [
+        {
+          "width": 416,
+          "height": 214
+        }
+      ]
+    },
+    {
+      "engine": "marker",
+      "case": "plot_trial",
+      "sha256": "d0dd772c11a232e35f8e2af8d34710970cf275e0db01d9c14815e964efde8ca6",
+      "run_id": "20261208T031604.472415Z-1f530684286841e081b8697b6b8ba816",
+      "status": "succeeded",
+      "bytes": 193,
+      "caption": false,
+      "errors": [],
+      "images": [
+        {
+          "width": 1178,
+          "height": 632
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "python_tests": 537,
+    "python_expected_skips": 3,
+    "browser_tests": 37,
+    "live_mineru_fixtures": 7,
+    "cpu_release_cases": 20,
+    "strict_manual_build": "passed",
+    "pyflakes": "passed"
+  }
+}

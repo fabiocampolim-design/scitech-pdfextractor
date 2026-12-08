@@ -6,6 +6,11 @@ dependencies:
   - python=3.11
   - pip
   - pip:
-      - mineru[core]
-      - pymupdf4llm
-      - pdfplumber
+      - --extra-index-url https://download.pytorch.org/whl/cpu
+      - mineru[core]==3.4.5
+      - six==1.17.0
+      - pymupdf4llm==1.28.2
+      - pymupdf==1.28.2
+      - numpy==2.4.6
+      - torch==2.13.0+cpu
+      - torchvision==0.28.0+cpu

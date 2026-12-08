@@ -29,7 +29,7 @@ class BookCleanupTests(unittest.TestCase):
                 source_markdown="part.raw.md", suggestions=[proposal])))
         return f"<!-- PDF pages {page}-{page} -->\n\n{text.rstrip()}", source
 
-    def test_repeated_proposals_keep_their_part_and_raw_line_after_footer_removal(self):
+    def test_repeated_proposals_keep_their_part_and_raw_line_with_footer_proposals(self):
         proposal = dict(line=1, original="˜N", proposed="Ñ", reason="Ambiguous spacing accent.")
         fragments = [self.part(1, "First ˜N reading.\n\nRUNNING FOOTER\n", proposal),
                      self.part(2, "Second ˜N reading.\n\nRUNNING FOOTER\n", proposal)]
@@ -38,13 +38,14 @@ class BookCleanupTests(unittest.TestCase):
                        text="RUNNING FOOTER") for page in (0, 1)]
         write_book_cleanup(self.destination, fragments, blocks)
         text = self.destination.read_text()
-        self.assertNotIn("RUNNING FOOTER", text)
+        self.assertEqual(text.count("RUNNING FOOTER"), 2)
         self.assertIn("First ˜N reading.", text)
         self.assertIn("Second ˜N reading.", text)
         report = json.loads(self.destination.with_suffix(".cleanup.json").read_text())
-        self.assertEqual([s["line"] for s in report["suggestions"]], [1, 1])
-        self.assertEqual([s["delivered_line"] for s in report["suggestions"]], [3, 8])
-        self.assertEqual([s["source_markdown"] for s in report["suggestions"]],
+        accents = [s for s in report["suggestions"] if s["original"] == "˜N"]
+        self.assertEqual([s["line"] for s in accents], [1, 1])
+        self.assertEqual([s["delivered_line"] for s in accents], [3, 9])
+        self.assertEqual([s["source_markdown"] for s in accents],
                          ["parts/1/part.raw.md", "parts/2/part.raw.md"])
         for old, (_, source) in zip(originals, fragments):
             self.assertEqual(source.with_suffix(".raw.md").read_bytes(), old)
@@ -58,6 +59,38 @@ class BookCleanupTests(unittest.TestCase):
         write_book_cleanup(self.destination, fragments, blocks)
         self.assertEqual(self.destination.read_text().count("where"), 2)
         self.assertIn("A lone footer", self.destination.read_text())
+
+    def test_non_lf_separators_do_not_change_furniture_or_proposal_line_numbers(self):
+        proposal = dict(line=2, original="˜N", proposed="Ñ", reason="Check source.")
+        for index, separator in enumerate(("\f", "\u2028")):
+            with self.subTest(separator=repr(separator)):
+                fragments = [self.part(10 + index * 10 + n, "Measurement 4.2 eV" + separator +
+                                      " retained body.\nAmbiguous ˜N.\n\nFOOTER\n", proposal)
+                             for n in range(2)]
+                blocks = [dict(type="footer", page_idx=9+index*10+n, bbox=[50, 950, 900, 980],
+                               text="FOOTER") for n in range(2)]
+                write_book_cleanup(self.destination, fragments, blocks)
+                reading = self.destination.read_text()
+                self.assertEqual(reading.count("Measurement 4.2 eV"), 2)
+                self.assertEqual(reading.count("retained body."), 2)
+                self.assertEqual(reading.count("FOOTER"), 2)
+                report = json.loads(self.destination.with_suffix(".cleanup.json").read_text())
+                lines = reading.split("\n")
+                accents = [s for s in report["suggestions"] if s["original"] == "˜N"]
+                self.assertEqual(len(accents), 2)
+                for item in accents:
+                    self.assertIn("Ambiguous ˜N.", lines[item["delivered_line"] - 1])
+                for _, source in fragments:
+                    source.parent.rename(source.parent.with_name(source.parent.name + "-used"))
+
+    def test_removed_part_furniture_cannot_be_assigned_to_other_parts_body_lines(self):
+        fragments = [self.part(1, "Results\n\nResults\n"),
+                     self.part(3, "Surviving measurement.\n")]
+        # Part 2 already removed these native headers. Their old blocks remain evidence.
+        blocks = [dict(type="header", page_idx=page, bbox=[50, 10, 900, 40], text="Results")
+                  for page in (2, 3)]
+        write_book_cleanup(self.destination, fragments, blocks)
+        self.assertEqual(self.destination.read_text().count("Results"), 2)
 
     def test_multiline_formula_proposal_keeps_its_raw_line_and_delivered_span(self):
         from postprocess import process

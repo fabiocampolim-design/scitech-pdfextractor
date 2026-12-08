@@ -1,11 +1,15 @@
 # session and control-plane material, never published
 .remember/
 audits/
+# Local reviewer reports/probes can contain private machine and input evidence.
+/reviews/
 # Independent checkout used for public GitHub history; kept inside this workspace.
 /public/
 .playwright-mcp/
 .claude/settings.local.json
 # python
+.venv/
+.venvs/
 __pycache__/
 *.pyc
 .pytest_cache/

@@ -272,7 +272,9 @@ class CompareTests(unittest.TestCase):
         other = "# Title\n\n" + head + "\n\nPHYSICAL REVIEW LETTERS\n\nand lower " + tail + "\n"
         rep = compare({"mineru": ref, "quick": other}, reference="mineru")
         self.assertEqual(rep.counts["disagree"], 0, [s.as_dict() for s in rep.spots])
-        self.assertEqual(rep.counts["extra"], 0)
+        # An unmatched short line remains visible: a text-only comparator
+        # cannot prove that it is running furniture rather than content.
+        self.assertEqual(rep.counts["extra"], 1)
         self.assertEqual(rep.counts["agree"], 2)
 
     def test_extra_whose_text_the_reference_has_elsewhere_is_not_an_omission(self):
@@ -314,12 +316,13 @@ class CompareTests(unittest.TestCase):
         self.assertEqual(table.verdict, "agree", table.as_dict())
         self.assertEqual(rep.counts["extra"], 0)
 
-    def test_negative_exponent_in_both_notations_is_not_a_number_difference(self):
+    def test_flattened_exponent_without_a_printed_power_needs_review(self):
         tail = " compared with the reference devices measured under the same conditions in the earlier study of the group."
         a = "A trap concentration of $(1.5 \\pm 1.4) \\times 10^{21}\\,\\mathrm{cm}^{-3}$ was found" + tail + "\n"
         b = "A trap concentration of ( 1.5 ± 1.4 ) × 10 21 cm -3 was found" + tail + "\n"
         rep = compare({"mineru": a, "docling": b}, reference="mineru")
-        self.assertEqual(rep.spots[0].verdict, "agree", rep.spots[0].numbers_differ)
+        self.assertEqual(rep.spots[0].verdict, "disagree")
+        self.assertTrue(rep.spots[0].numbers_differ)
 
     def test_greek_letter_read_as_cjk_in_a_table_is_a_disagreement(self):
         # two wrong cells in a hundred pass a 90 % cell match; a CJK character

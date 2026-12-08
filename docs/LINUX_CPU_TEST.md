@@ -5,6 +5,11 @@ On 1 December 2026, four engines processed the same five PDFs through
 Quick reported empty Markdown for the image-only scan and published no draft.
 The repaired run passed the delivery checks for all 20 cases.
 
+A fresh rerun on 8 December 2026 used the packaged Marker service launcher
+and durable model/server copies. All 20 delivery checks passed again: 19 drafts
+and the expected empty Quick scan. The scientific measurements in the table
+below were reproduced. [Sanitized generated-fixture results](validation/2026-12-08-review-fixes.json)
+
 ## What the engines recovered
 
 | Engine and settings | Display equations, native / scan (of 6) | Table cells in position, notation / signed / merged | Two-column section order | Controlled plot in Markdown |
@@ -65,8 +70,9 @@ alongside their preceding source item.
 Chrome displayed the original page renders and typeset inline and display
 equations without external requests. The equation fixture lets a reviewer
 compare Marker’s complete two-entry vector with the missing entry in MinerU’s
-equation (2). The independent PDF-to-TeX visual check reported unavailable on
-this machine because `pdflatex` was absent.
+equation (2). That inspection reported the independent PDF-to-TeX check
+unavailable because `pdflatex` was absent. December repair validation also
+exercised actual pdfLaTeX, XeLaTeX and Pandoc inside bubblewrap isolation.
 
 Docling returned 13 short, alternative-only fragments on the four-page
 paper. The reader could locate 11 from the PDF text and surrounding prose.
@@ -103,8 +109,10 @@ cp bench/fixtures/plot* "$trial/inputs/"
 
 for engine in mineru quick docling marker; do
     status=0
+    raw_flags=()
+    if [[ "$engine" == mineru ]]; then raw_flags=(--keep-raw); fi
     python pipeline/extract.py "$trial/inputs" --engines "$engine" --registry "$registry" \
-        --keep-raw --out "$trial/runs/$engine" || status=$?
+        "${raw_flags[@]}" --out "$trial/runs/$engine" || status=$?
     echo "$engine exit $status"
 done
 python bench/check_release.py "$trial/inputs" "$trial/runs" -o "$trial/checks.json"

@@ -7,20 +7,26 @@ Start Bash in the **science project**. Keep the original PDF and write the extra
 PDFEXTRACTOR owns the engine setup on this workstation. From a science project, point to the checkout and list the registered engines with Python 3.11 or newer.
 
 ```bash
-PDFEXTRACT_HOME="$HOME/Projects/PDFEXTRACTOR"
-python3 "$PDFEXTRACT_HOME/tools/engines.py"
+PDFEXTRACT_HOME="/absolute/path/to/scitech-pdfextractor"  # your checkout
+PDFEXTRACT_PY="$PDFEXTRACT_HOME/.venv/bin/python"         # launcher with requirements.txt
+"$PDFEXTRACT_PY" "$PDFEXTRACT_HOME/tools/engines.py"
 ```
 
 The workstation registry is `~/.config/pdfextractor/engines.toml` (under `$XDG_CONFIG_HOME` when set). The extractor, engine CLI, benchmark and reader retries use the same lookup order: an explicit `--registry`, then `PDFEXTRACT_REGISTRY`, then the user registry, then the checkout's `engines.toml`.
 
 **For a new installation**, copy the shipped registry to the user location. In `[python]`, set the interpreter for MinerU's environment, for example `pdfextract = "/absolute/path/to/venv/bin/python"`. For offline models, set `MINERU_MODEL_SOURCE = "local"` and `MINERU_TOOLS_CONFIG_JSON = "/absolute/path/to/mineru.json"` in MinerU’s `[engines.environment]` table, before its benchmark table. Point that JSON's `models-dir.pipeline` at the installed snapshot. If Quick uses a different Python, give it a distinct `env` and interpreter entry. [Installation guide](USER_MANUAL.md#2-installation)
 
+Create the lightweight launcher once from the checkout root with
+`python3 -m venv .venv` and `.venv/bin/python -m pip install -r requirements.txt`.
+The engine environments are configured separately. Save the two variables
+above in your own shell profile if useful; no unpublished handoff profile is needed.
+
 ## 2. Extract a paper
 
 ```bash
 pdf="$PWD/papers/example.pdf"       # set to your actual file
 out="$PWD/extracted"
-python3 "$PDFEXTRACT_HOME/pipeline/extract.py" "$pdf" --engines mineru --out "$out"
+"$PDFEXTRACT_PY" "$PDFEXTRACT_HOME/pipeline/extract.py" "$pdf" --engines mineru --out "$out"
 ```
 
 This runs **MinerU** with cleanup. Keep the printed `draft:` path. Its directory contains `run.json`, the Markdown and, for a normal MinerU run, the page-coordinate sidecar `*.blocks.json`. Keep the PDF available at its recorded location until you first open the review. Use `--pdf "$pdf"` if it has moved.
@@ -40,7 +46,7 @@ Registry runs use each engine’s configured settings. If the CLI lists incompat
 
 ## 3. Review and hand off
 
-Use the reader environment, which includes PyMuPDF. On the configured workstation, source the Bash handoff profile for this step to set `PDFEXTRACT_PY`.
+Use `PDFEXTRACT_PY` from step 1, with PyMuPDF installed through `requirements.txt`.
 
 ```bash
 draft='/paste/the/permanent/draft/path/printed/above.md'
@@ -59,7 +65,7 @@ These prompts work with a terminal-capable agent. Replace the bracketed paths. F
 
 **Extract or reuse a draft**
 
-> Read [absolute path to LINUX_QUICKSTART.md]. Use `python3 [checkout]/pipeline/extract.py [PDF] --engines mineru --out [project/extracted]` if extraction is needed. First check for a successful run with the same PDF SHA-256, requested engine, nonempty Markdown and block sidecar. Reuse it if present. Otherwise extract this paper once. Report the SHA-256, engine, permanent run.json, Markdown and sidecar paths, and whether human review is pending. On failure, report the log path and stop.
+> Read [absolute path to LINUX_QUICKSTART.md]. Use `[launcher Python] [checkout]/pipeline/extract.py [PDF] --engines mineru --out [project/extracted]` if extraction is needed. First check for a successful run with the same PDF SHA-256, requested engine, selected page range, nonempty Markdown and block sidecar. Reuse it if present. Otherwise extract this paper once. Report the SHA-256, engine, page coverage, permanent run.json, Markdown and sidecar paths, and whether human review is pending. On failure, report the log path and stop.
 
 **Prepare a paper for scientific review**
 

@@ -16,7 +16,7 @@ PICTURE = r"<picture\b[^>]*>.*?</picture\s*>"
 HTML_TAGS = re.compile(r"<!--.*?(?:-->|\Z)|<(?P<name>[a-z][\w:-]*)" + TAG_BODY, re.I | re.S)
 TOKEN = re.compile(
     r"^ {0,3}(?P<fence>`{3,}|~{3,})[^\n]*\n.*?(?:^ {0,3}(?P=fence)[`~]*[ \t]*\r?$|\Z)"
-    r"|^(?: {4}|\t)[^\n]*|(?P<ticks>`+)(?!`).+?(?<!`)(?P=ticks)(?!`)"
+    r"|(?P<indent>^(?: {4}|\t)[^\n]*)|(?P<ticks>`+)(?!`)(?:(?!\n[ \t]*\n).)+?(?<!`)(?P=ticks)(?!`)"
     r"|<!--.*?(?:-->|\Z)|\\[^\n]"
     r"|^ {0,3}\[(?P<label>(?:\\.|[^\[\]\\\n])+)\]:[ \t]*(?:\n[ \t]*)?"
     r"|(?P<table><table\b[^>]*>.*?(?:</table\s*>|\Z))"
@@ -136,7 +136,16 @@ def images(text, refs):
     pos = 0
     while match := TOKEN.search(text, pos):
         pos = match.end()
-        if match["image"]:
+        if match["indent"]:
+            # Four spaces continue a list paragraph; they do not necessarily
+            # introduce a code block. Preserve offsets into the original text.
+            preceding = next((line for line in reversed(text[:match.start()].splitlines())
+                              if line.strip() and not line.startswith((" ", "\t"))), "")
+            marker = re.match(r" {0,3}(?:[-*+]|\d{1,9}[.)])\s+", preceding)
+            indent = len(match[0]) - len(match[0].lstrip(" \t"))
+            if marker and indent < marker.end() + 4:
+                pos = match.start() + indent
+        elif match["image"]:
             image = markdown_image(text, match, refs)
             if image:
                 pos = image.end
@@ -180,7 +189,7 @@ def review_definitions(state):
 
 
 def missing(item, refs, assets):
-    if item.get("included", True) and item["kind"] not in ("code", "comment"):
+    if item.get("included", True):
         for field in ("text", "description"):
             for image in images(item[field], refs):
                 if not packaged(image, assets):

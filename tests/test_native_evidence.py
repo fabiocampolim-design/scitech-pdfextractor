@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 PDFEXTRACTOR contributors
 """MinerU native JSON survives temporary extraction and registered publication."""
+import contextlib
+import io
 import json
 import sys
 import tempfile
@@ -43,7 +45,7 @@ class NativeEvidenceTests(unittest.TestCase):
                     self.assertEqual((self.out / f"paper.{kind}.json").read_bytes(), contents)
 
     def test_registered_primary_publication_copies_its_matching_native_evidence(self):
-        def run(engine, pdf, folder, registry):
+        def run(engine, pdf, folder, registry, timeout=3600):
             folder.mkdir(parents=True)
             md = folder / "paper.md"
             md.write_text("The delivered scientific reading.")
@@ -58,6 +60,15 @@ class NativeEvidenceTests(unittest.TestCase):
         self.assertIsNone(comparison)
         for kind, contents in self.native.items():
             self.assertEqual((self.out / f"paper.{kind}.json").read_bytes(), contents)
+
+    def test_selftest_rejects_a_different_mineru_on_path(self):
+        other = self.root / "unrelated-mineru"
+        other.write_text("#!/bin/sh\nexit 0\n")
+        other.chmod(0o755)
+        with patch.object(extract, "find_mineru_binary", return_value=str(other)), \
+                patch.object(extract, "_pkg_version", return_value="3.4.5"), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(extract.selftest(), 1)
 
     def test_native_evidence_symlink_cannot_import_outside_source_directory(self):
         native = self.root / "native"

@@ -10,6 +10,7 @@ import socket
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -58,7 +59,9 @@ gpu_gb = 0
 
 class RegistryTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = Path(tempfile.mkdtemp(prefix="pdfx_eng_"))
+        temporary = tempfile.TemporaryDirectory(prefix="pdfx_eng_")
+        self.addCleanup(temporary.cleanup)
+        self.tmp = Path(temporary.name)
         # a fake conda root whose "fake-env" is the running interpreter
         env_dir = self.tmp / "envs" / "fake-env"
         env_dir.mkdir(parents=True)
@@ -69,6 +72,73 @@ class RegistryTests(unittest.TestCase):
         toml_path = self.tmp / "engines.toml"
         toml_path.write_text(FAKE.replace("{conda}", self.tmp.as_posix()), encoding="utf-8")
         self.reg = load_registry(toml_path, python_override={"fake-env": sys.executable})
+
+    def test_template_values_are_inserted_once(self):
+        self.assertEqual(render_template("{pdf}|{out}/{stem}",
+                         {"pdf": "x{out}.pdf", "out": "folder", "stem": "x{pdf}"}),
+                         "x{out}.pdf|folder/x{pdf}")
+
+    def test_registry_rejects_unsafe_duplicate_or_malformed_entries(self):
+        original = (self.tmp / "engines.toml").read_text()
+        cases = [original.replace('key = "alpha"', 'key = "../../escape"'),
+                 original.replace('key = "beta"', 'key = "alpha"'),
+                 original.replace('env = "fake-env"', '', 1),
+                 original.replace('command = ["{python}", "-c", "pass"]', 'command = "invalid"', 1),
+                 original.replace('ocr = true', 'ocr = "false"', 1)]
+        for contents in cases:
+            with self.subTest(contents=contents):
+                path = self.tmp / "invalid.toml"
+                path.write_text(contents)
+                with self.assertRaises(ValueError):
+                    load_registry(path)
+
+    def test_engine_outputs_must_belong_to_current_engine_directory(self):
+        engine = self.reg.get("alpha")
+        outside = self.tmp / "outside.md"
+        engine.output = str(outside)
+        engine.command[-2] = str(outside)
+        result = run_engine(engine, self.tmp / "paper.pdf", self.tmp / "out", self.reg)
+        self.assertFalse(result.ok)
+        self.assertIn("outside", result.note)
+        self.assertFalse(outside.exists())
+
+    def test_output_symlink_created_by_engine_cannot_import_an_outside_reading(self):
+        outside = self.tmp / "outside.md"
+        outside.write_text("outside reading")
+        engine = self.reg.get("alpha")
+        engine.command = ["{python}", "-c", "import pathlib,sys; pathlib.Path(sys.argv[1]).symlink_to(sys.argv[2])", "{out}/{stem}.md", str(outside)]
+        result = run_engine(engine, self.tmp / "paper.pdf", self.tmp / "out", self.reg)
+        self.assertFalse(result.ok)
+        self.assertIn("outside", result.note)
+
+    def test_engine_cli_reports_registry_and_selection_errors_without_tracebacks(self):
+        from engines import main
+        import contextlib
+        import io
+        for flags in (["--registry", str(self.tmp / "missing.toml")],
+                      ["--registry", str(self.tmp / "engines.toml"), "--run", "missing", "--pdf", "paper.pdf"]):
+            errors = io.StringIO()
+            with self.subTest(flags=flags), contextlib.redirect_stderr(errors):
+                self.assertEqual(main(flags), 1)
+                self.assertNotIn("Traceback", errors.getvalue())
+
+    def test_invalid_utf8_or_comment_only_output_is_an_engine_failure(self):
+        engine = self.reg.get("alpha")
+        for index, data in enumerate((b"\xff", b" <!-- no reading --> \n")):
+            with self.subTest(data=data):
+                engine.command = ["{python}", "-c", "import pathlib,sys; pathlib.Path(sys.argv[1]).write_bytes(" + repr(data) + ")", "{out}/{stem}.md"]
+                result = run_engine(engine, self.tmp / "paper.pdf", self.tmp / str(index), self.reg)
+                self.assertFalse(result.ok)
+                self.assertIsNotNone(result.md_path)
+
+    def test_relative_xdg_config_home_is_ignored(self):
+        with patch.dict(os.environ, XDG_CONFIG_HOME="relative"):
+            from engines import registry_path
+            with patch("engines.Path.home", return_value=self.tmp):
+                local = self.tmp / ".config/pdfextractor/engines.toml"
+                local.parent.mkdir(parents=True)
+                local.touch()
+                self.assertEqual(registry_path(), local)
 
     def test_marker_uses_installed_entry_point_and_configured_server(self):
         fake_python = self.tmp / "bin/python"
@@ -83,8 +153,11 @@ class RegistryTests(unittest.TestCase):
         launcher.chmod(0o755)
         reg = load_registry(ROOT / "engines.toml", python_override={"pdfx-marker": str(fake_python)})
         reg.paths["llama_server"] = str(self.tmp / "llama-server")
+        reg.paths["marker_models"] = str(self.tmp)
         Path(reg.paths["llama_server"]).touch()
         engine = reg.get("marker")
+        # Service lifecycle is exercised separately; this checks child executable ownership.
+        engine.command = engine.command[engine.command.index("--") + 1:]
         engine.probe = []
         result = run_engine(engine, self.tmp / "paper.pdf", self.tmp / "output", reg)
         self.assertTrue(result.ok, result.note)
@@ -119,6 +192,13 @@ class RegistryTests(unittest.TestCase):
     def test_selection_all_means_every_available_engine(self):
         keys = [e.key for e in parse_selection("all", self.reg)]
         self.assertEqual(keys, ["alpha"])   # beta needs llama_server, gamma's env is missing
+
+    def test_availability_rejects_missing_launcher_even_when_import_probe_passes(self):
+        engine = self.reg.get("alpha")
+        engine.command[0] = str(self.tmp / "missing-launcher")
+        ok, reason = availability(engine, self.reg)
+        self.assertFalse(ok)
+        self.assertIn("executable", reason)
 
     def test_availability_reports_a_reason(self):
         ok, why = availability(self.reg.get("alpha"), self.reg)
@@ -173,6 +253,51 @@ class RegistryTests(unittest.TestCase):
                 self.assertTrue(select.select([channel], [], [], 1)[0], "worker alive after timeout")
                 self.assertEqual(channel.recv(1), b"")
 
+    @unittest.skipUnless(sys.platform == "linux", "Linux nested engine process groups")
+    def test_timeout_stops_workers_launched_by_a_nested_builtin_adapter(self):
+        worker = ("import socket,sys\nwith socket.socket(socket.AF_UNIX) as channel:\n"
+                  " channel.connect(sys.argv[1]); channel.sendall(b'R'); channel.settimeout(10); channel.recv(1)\n")
+        adapter = "from engines import _run_command; import os,sys; _run_command(sys.argv[1:],sys.stdout,dict(os.environ),10)"
+        engine = self.reg.get("alpha")
+        engine.environment["PYTHONPATH"] = str(ROOT / "tools")
+        address = str(self.tmp / "nested.sock")
+        engine.command = [sys.executable, "-c", adapter, sys.executable, "-c", worker, address]
+        with socket.socket(socket.AF_UNIX) as listener:
+            listener.bind(address)
+            listener.listen()
+            listener.settimeout(2)
+            result = run_engine(engine, self.tmp / "paper.pdf", self.tmp / "out", self.reg, timeout=1)
+            self.assertFalse(result.ok)
+            with listener.accept()[0] as channel:
+                self.assertEqual(channel.recv(1), b"R")
+                ended = bool(select.select([channel], [], [], 1)[0])
+                if not ended:
+                    channel.sendall(b"release worker")
+                self.assertTrue(ended, "nested adapter left a worker alive after timeout")
+                self.assertEqual(channel.recv(1), b"")
+
+    @unittest.skipUnless(sys.platform == "linux", "Linux probe process groups")
+    def test_probe_timeout_stops_child_workers_and_returns_promptly(self):
+        engine = self.reg.get("alpha")
+        address = str(self.tmp / "probe.sock")
+        worker = ("import socket,sys\nwith socket.socket(socket.AF_UNIX) as channel:\n"
+                  " channel.connect(sys.argv[1]); channel.sendall(b'R'); channel.settimeout(10); channel.recv(1)\n")
+        launcher = "import subprocess,sys; subprocess.run(sys.argv[1:])"
+        engine.probe = [sys.executable, "-c", launcher, sys.executable, "-c", worker, address]
+        with socket.socket(socket.AF_UNIX) as listener:
+            listener.bind(address)
+            listener.listen()
+            listener.settimeout(2)
+            result = availability(engine, self.reg, timeout=0.2)
+            self.assertFalse(result[0])
+            with listener.accept()[0] as channel:
+                self.assertEqual(channel.recv(1), b"R")
+                ended = bool(select.select([channel], [], [], 1)[0])
+                if not ended:
+                    channel.sendall(b"release worker")
+                self.assertTrue(ended, "probe left a worker alive")
+                self.assertEqual(channel.recv(1), b"")
+
     def test_process_without_output_cannot_claim_an_existing_markdown(self):
         engine = self.reg.get("alpha")
         pdf, out = self.tmp / "paper.pdf", self.tmp / "out"
@@ -194,7 +319,9 @@ class EnvironmentTableTests(unittest.TestCase):
     def test_engine_environment_variables_reach_the_command(self):
         # Docling's layout stage tries torch.compile and needs MSVC on Windows;
         # the registry entry sets TORCH_COMPILE_DISABLE=1 for that engine only.
-        tmp = Path(tempfile.mkdtemp(prefix="pdfx_env_"))
+        temporary = tempfile.TemporaryDirectory(prefix="pdfx_env_")
+        self.addCleanup(temporary.cleanup)
+        tmp = Path(temporary.name)
         py = repr(sys.executable).replace("'", '"')
         toml_path = tmp / "engines.toml"
         toml_path.write_text(
@@ -214,7 +341,9 @@ class EnvironmentTableTests(unittest.TestCase):
 
 class PythonTableTests(unittest.TestCase):
     def test_python_table_overrides_the_env_interpreter(self):
-        tmp = Path(tempfile.mkdtemp(prefix="pdfx_py_"))
+        temporary = tempfile.TemporaryDirectory(prefix="pdfx_py_")
+        self.addCleanup(temporary.cleanup)
+        tmp = Path(temporary.name)
         toml_path = tmp / "engines.toml"
         py = repr(sys.executable).replace("'", '"')
         toml_path.write_text(FAKE.replace("{conda}", tmp.as_posix()) + f'\n[python]\n"fake-env" = {py}\n', encoding="utf-8")

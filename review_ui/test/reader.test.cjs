@@ -366,6 +366,30 @@ test("Enter edits the selected excerpt and leaves text editing and native contro
   }
 });
 
+test("Ctrl undo uses the physical Z key with a non-Latin keyboard layout", async () => {
+  const data = structuredClone(paper);
+  data.last_undo = { action: "edit", item: "intro", section: "s1" };
+  const page = await browser.newPage();
+  try {
+    await page.route("**/api/review", (route) => route.fulfill({ json: data }));
+    const actions = [];
+    await page.route("**/api/action", (route) => {
+      actions.push(route.request().postDataJSON());
+      data.revision++;
+      return route.fulfill({ json: data });
+    });
+    await page.goto(url);
+    await page.locator("[data-item-id='intro']").click();
+    await page.evaluate(() => document.body.dispatchEvent(new KeyboardEvent("keydown", {
+      key: "я", code: "KeyZ", ctrlKey: true, bubbles: true,
+    })));
+    await page.waitForTimeout(100);
+    assert.deepEqual(actions, [{ action: "undo", item: "intro", section: "s1", revision: 1 }]);
+  } finally {
+    await page.close();
+  }
+});
+
 test("Ctrl+Z returns to the changed excerpt and preserves a selection made while undo was pending", async () => {
   const data = structuredClone(paper);
   data.last_undo = { action: "edit", item: "extra", section: "s2" };
@@ -603,6 +627,37 @@ test("saving an edit preserves a PDF page opened independently from the dock", a
     await waitForScrollFrames(page);
     assert.equal(await page.locator("#page-number").inputValue(), "2");
     assert.equal(await page.locator(".read-item.selected").getAttribute("data-item-id"), "s1-0");
+  } finally {
+    await page.close();
+  }
+});
+
+test("untrusted readings cannot execute scripts or fetch external resources", async () => {
+  const data = structuredClone(paper);
+  const attack = "window.__readerXss += 1";
+  data.sections[0].items[0].text = [
+    "**Source survived**",
+    `<img src='/asset/fig.png' onload='${attack}' onerror='${attack}'>`,
+    `<svg onload='${attack}'><foreignObject><iframe src='https://example.invalid/forbidden'></iframe></foreignObject></svg>`,
+    `<script>${attack}</script>`,
+    `<a href='javascript:${attack}'>unsafe link</a>`,
+    `<object data='https://example.invalid/forbidden'></object>`,
+    `<img src='https://example.invalid/forbidden' srcset='https://example.invalid/another 2x'>`,
+    `<math><mtext><img src=x onerror='${attack}'></mtext></math>`,
+  ].join("\n\n");
+  const page = await browser.newPage();
+  const external = [];
+  page.on("request", (req) => { if (!req.url().startsWith(url)) external.push(req.url()); });
+  try {
+    await page.addInitScript(() => { window.__readerXss = 0; });
+    await page.route("**/api/review", (route) => route.fulfill({ json: data }));
+    await page.goto(url);
+    const reading = page.locator("[data-item-id='intro'] .markdown");
+    await reading.getByText("Source survived", { exact: true }).waitFor();
+    await page.waitForLoadState("networkidle");
+    assert.equal(await page.evaluate(() => window.__readerXss), 0);
+    assert.equal(await reading.locator("script,svg,iframe,object,[onload],[onerror],[href],[srcset]").count(), 0);
+    assert.deepEqual(external, []);
   } finally {
     await page.close();
   }

@@ -22,6 +22,14 @@ conda_root = "~/miniconda3"
 # Marker's CPU backend: a llama.cpp server binary. Empty = not recorded, so
 # Marker is unavailable (docs/DESIGN.md 3.2).
 llama_server = ""
+# Provisioned Surya fast-layout, OCR-error and GGUF weights; see the manual.
+marker_models = ""
+
+# Optional interpreter overrides for environments outside conda_root/envs.
+# [python]
+# pdfextract = "/absolute/durable/data/envs/mineru/bin/python"
+# pdfx-docling = "/absolute/durable/data/envs/docling/bin/python"
+# pdfx-marker = "/absolute/durable/data/envs/marker/bin/python"
 
 [[engines]]
 key = "mineru"
@@ -92,15 +100,16 @@ key = "marker"
 name = "Marker 2.x, fast mode (Surya on llama.cpp, CPU)"
 env = "pdfx-marker"
 probe = ["{python}", "-c", "import marker"]
-requires = ["llama_server"]
-command = ["{python_bin}/marker_single", "{pdf}", "--output_dir", "{out}",
+requires = ["llama_server", "marker_models"]
+command = ["{python}", "{root}/tools/marker_service.py", "--llama-server", "{llama_server}",
+           "--models", "{marker_models}", "--", "{python_bin}/marker_single", "{pdf}", "--output_dir", "{out}",
            "--output_format", "markdown", "--mode", "fast", "--paginate_output"]
 output = "{out}/{stem}/{stem}.md"
 ocr = true
 gpu_gb = 0
 gpu_optional_gb = 4
 licence = "Apache-2.0 code; weights AI Pubs Open RAIL-M (revenue-capped)"
-notes = "Best raw LaTeX on native PDFs in August. Needs a llama.cpp server for its VLM on CPU; unavailable until [paths].llama_server points at a recorded binary (docs/DESIGN.md 3.2). Balanced mode needs Docker/vLLM + GPU."
+notes = "Tested with Marker 2.0.0 and Surya 0.22.1. The packaged launcher owns private fast-layout, OCR-error and llama.cpp services. Requires recorded llama_server and marker_models paths. Balanced mode needs Docker/vLLM + GPU."
 [engines.environment]
 LLAMA_CPP_BINARY = "{llama_server}"
 [engines.benchmark]

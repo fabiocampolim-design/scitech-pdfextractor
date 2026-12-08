@@ -5,6 +5,7 @@ import copy
 import hashlib
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -158,6 +159,52 @@ class ForcedOCRTests(unittest.TestCase):
         self.assertNotEqual(records[0]["input_sha256"], records[1]["input_sha256"])
         self.assertTrue(any(self.call_rows()[0]["text"]))
         self.assertFalse(any(self.call_rows()[1]["text"]))
+
+    def test_version_timeout_keeps_successful_candidate_and_finishes_retry(self):
+        original = subprocess.run
+
+        def metadata_timeout(command, *args, **kwargs):
+            if any("m.version(sys.argv[1])" in str(arg) for arg in command):
+                raise subprocess.TimeoutExpired(command, 10)
+            return original(command, *args, **kwargs)
+
+        with patch("review_state.subprocess.run", side_effect=metadata_timeout):
+            item = self.action("retry", reason="Read image", force_ocr=True)["sections"][0]["items"][0]
+        self.assertIn("OCR repaired reading.", item["alternatives"].values())
+        self.assertNotIn("Looking for", item["retry_status"])
+        extraction = item["history"][-1]["extraction"]
+        self.assertIsNone(extraction["package_version"])
+        self.assertIn("timed out", extraction["package_version_error"])
+
+    def test_rotated_native_retry_skips_non_ocr_engine(self):
+        with pymupdf.open(self.pdf) as doc:
+            doc[0].set_rotation(90)
+            updated = doc.tobytes()
+        self.review.pdf.write_bytes(updated)
+        state = self.review.read()
+        state["sha256"] = hashlib.sha256(updated).hexdigest()
+        self.review.save(state)
+        self.write_registry(key="quick", ocr=False)
+        from engines import load_registry
+        self.review.registry = load_registry(self.registry)
+        result = self.action("retry", reason="Read rotated region")["sections"][0]["items"][0]
+        self.assertEqual(self.call_rows(), [])
+        self.assertIn("No further suitable engine", result["retry_status"])
+
+    def test_retry_identity_tracks_inherited_mineru_environment_and_default_config(self):
+        from pdf_regions import retry_identity
+        engine = self.review.registry.get("mineru")
+        args = (engine, self.review.registry, "source", [dict(page=1, bbox=[0, 0, 500, 500])], "para")
+        with patch.dict(os.environ, {"MINERU_DEVICE_MODE": "cpu", "HOME": str(self.root)}):
+            first = retry_identity(*args)[0]
+            with patch.dict(os.environ, {"MINERU_DEVICE_MODE": "cuda"}):
+                second = retry_identity(*args)[0]
+            self.assertNotEqual(first, second)
+            (self.root / "mineru.json").write_text('{"models-dir":"first"}')
+            third = retry_identity(*args)[0]
+            (self.root / "mineru.json").write_text('{"models-dir":"second"}')
+            fourth = retry_identity(*args)[0]
+            self.assertNotEqual(third, fourth)
 
     def test_custom_ocr_engine_is_available_but_unsuitable_engines_are_not_run(self):
         for key, ocr, formulas, kind, expected in (

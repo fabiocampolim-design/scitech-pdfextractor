@@ -72,7 +72,7 @@ def evaluate_case(root, case):
                     box[0] >= box[2] or box[1] >= box[3]):
                 raise ValueError("A labeled crop needs a valid original page and per-mille box.")
             if case["kind"] == "source_lines":
-                from review_lines import check_source_lines
+                from review_lines import _source_lines, check_source_lines
 
                 items = json_data(data["items"])
                 if not isinstance(items, list) or any(not isinstance(item, dict) for item in items):
@@ -88,14 +88,23 @@ def evaluate_case(root, case):
                         raise ValueError("Source readings need text and valid original locations.")
                 middle = json_data(data["middle"]) if "middle" in data else None
                 checks = check_source_lines(doc, items, middle)
+                source_lines = _source_lines(doc)
                 row["diagnostics"] = checks
                 for label in labels:
                     contains = label.get("contains")
                     if (not isinstance(contains, list) or not contains or
                             any(not isinstance(word, str) or not line_key(word) for word in contains)):
                         raise ValueError("A line label needs source words to identify it.")
+                    sources = [entry for entry in source_lines
+                               if entry["page"] == label.get("page", page) == page and
+                               all(line_key(word) in line_key(entry["text"]) for word in contains) and
+                               pymupdf.Rect(box).contains(pymupdf.Rect(entry["bbox"]))]
+                    if len(sources) != 1:
+                        raise ValueError("A line label must identify a unique source line inside its crop.")
+                    source = sources[0]
                     matched = [kind for kind in ("missing", "moved") if any(
-                        entry["page"] == label.get("page", page) and
+                        entry["page"] == source["page"] and
+                        pymupdf.Rect(entry["bbox"]).intersects(pymupdf.Rect(source["bbox"])) and
                         all(line_key(word) in line_key(entry["text"]) for word in contains)
                         for entry in checks[kind])]
                     observed = matched[0] if len(matched) == 1 else "conflict" if matched else "ok"

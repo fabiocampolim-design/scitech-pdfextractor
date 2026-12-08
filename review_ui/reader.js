@@ -1792,7 +1792,7 @@ document.addEventListener("keydown", (event) => {
   if (target.closest("input,textarea,select") || target.isContentEditable || drawing || busy) return;
   if (event.ctrlKey) {
     const undo = model.last_undo;
-    if (undo && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "z") {
+    if (undo && !event.shiftKey && !event.altKey && (event.code === "KeyZ" || event.key.toLowerCase() === "z")) {
       event.preventDefault();
       if (!event.repeat) act("undo", { item: undo.item, section: undo.section });
     }

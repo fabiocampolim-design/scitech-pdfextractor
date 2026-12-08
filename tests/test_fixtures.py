@@ -24,6 +24,8 @@ ROOT = Path(__file__).resolve().parents[1]
 FX = ROOT / "tests" / "fixtures"
 sys.path.insert(0, str(ROOT / "tools"))
 from score import score  # noqa: E402
+from postprocess import process  # noqa: E402
+from figure_links import image_urls, mineru_asset  # noqa: E402
 
 FLOOR_KEYS = ("text_word_sim", "headings", "accents", "formula_sim", "formula_exact", "table_cells", "table_shape")
 
@@ -46,6 +48,12 @@ def _assert_floors(tc: unittest.TestCase, fid: str, rep: dict, floors: dict, occ
 
 
 class FixtureSpecTests(unittest.TestCase):
+    def test_installed_agent_skill_matches_repository_when_present(self):
+        installed = Path.home() / ".claude/skills/pdf-extract/SKILL.md"
+        if not installed.is_file():
+            self.skipTest("the optional installed pdf-extract skill is absent")
+        self.assertEqual(installed.read_bytes(), (ROOT / "SKILL.md").read_bytes())
+
     def test_committed_tex_and_truth_match_spec(self):
         proc = subprocess.run([sys.executable, str(FX / "build_fixtures.py"), "--check"],
                               capture_output=True, text=True, errors="replace")
@@ -75,6 +83,48 @@ class FixtureSpecTests(unittest.TestCase):
 
 
 class GoldenScoreTests(unittest.TestCase):
+    def test_delivered_golden_equals_postprocessed_raw_with_explicit_image_rebasing(self):
+        for raw in sorted((FX / "golden_raw").glob("*.md")):
+            with self.subTest(fixture=raw.stem):
+                blocks = json.loads(raw.with_suffix(".blocks.json").read_text())
+                cleaned, _ = process(raw.read_text(encoding="utf-8"), blocks)
+                expected = image_urls(cleaned, lambda path: mineru_asset(path, raw.stem))
+                self.assertEqual((FX / "golden" / raw.name).read_text(encoding="utf-8"), expected)
+
+    def test_saved_report_equals_recomputed_delivered_and_raw_scores(self):
+        report = json.loads((FX / "report.json").read_text())
+        for folder, field in (("golden", "fixtures"), ("golden_raw", "fixtures_raw")):
+            readings = sorted((FX / folder).glob("*.md"))
+            self.assertEqual(set(report[field]), {path.stem for path in readings})
+            for reading in readings:
+                with self.subTest(folder=folder, fixture=reading.stem):
+                    self.assertEqual(report[field][reading.stem],
+                                     score(reading.read_text(encoding="utf-8"), _truth(reading.stem)))
+
+    def test_readme_fixture_table_matches_report(self):
+        report = json.loads((FX / "report.json").read_text())
+        readme = (ROOT / "README.md").read_text()
+        table = readme.split("| fixture | text |", 1)[1].split("\n\n", 1)[0]
+        rows = [[cell.strip().replace("**", "") for cell in line.strip().strip("|").split("|")]
+                for line in table.splitlines()[2:] if line.startswith("|")]
+        ids = ["F01_formulas", "F01_formulas_scan", "F02_tables", "F03_accents_ot1",
+               "F03b_accents_t1", "F04_greek_table", "F05_furniture_twocol"]
+        self.assertEqual(len(rows), len(ids))
+        for row, stem in zip(rows, ids):
+            delivered, raw = report["fixtures"][stem], report["fixtures_raw"][stem]
+            pair = lambda keys: " / ".join(f"{delivered[key]:.2f}" for key in keys)
+            text = f"{delivered['text_word_sim']:.2f}"
+            if stem == "F03_accents_ot1":
+                text = f"{raw['text_word_sim']:.2f} → " + text
+                accents = f"{raw['accents']:.2f} → {delivered['accents']:.2f}"
+            else:
+                accents = f"{delivered['accents']:.2f}" if stem == "F03b_accents_t1" else "–"
+            formula = "–" if stem.startswith("F03") else pair(("formula_sim", "formula_exact"))
+            tables = pair(("table_cells", "table_shape")) if stem in ("F02_tables", "F04_greek_table") else "–"
+            with self.subTest(fixture=stem):
+                self.assertEqual(row[1:], [text, f"{delivered['headings']:.2f}", accents,
+                                          str(delivered["furniture_leaks"]), formula, tables])
+
     def test_golden_markdown_meets_floors(self):
         floors = _floors()
         occurrence_floors = _floors("formula_occurrence_floors.json")

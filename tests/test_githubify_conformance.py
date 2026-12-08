@@ -66,6 +66,11 @@ class VendoredConformance(unittest.TestCase):
                 payload = json.load(f)
             self.assertIn("counts", payload)
             self.assertTrue(payload["results"], "checker produced no results")
+            failures = [(item["rule"], item["check"]) for item in payload["results"] if item["status"] == "FAIL"]
+            # The current product explicitly supports Linux. The canonical
+            # checker requires three OSes; this single policy waiver must not
+            # hide a new privacy, licensing, lint or structural failure.
+            self.assertEqual(failures, [(19, "ci-matrix")], payload["results"])
 
 
 if __name__ == "__main__":

@@ -3,7 +3,7 @@
 """Round-trip checks that need no ground truth.
 
 Element render round trip (level 2):
-    python tools/roundtrip.py elements --pdf paper.pdf --content-list paper_content_list.json \
+    python tools/roundtrip.py elements --pdf paper.pdf --content-list paper.blocks.json \
         [--md delivered.md] [--out report.json] [--dpi 150] [--threshold 0.5] [--work DIR]
 
   MinerU's content_list.json gives every block a page index and a bbox in
@@ -28,6 +28,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import re
 import shutil
 import subprocess
@@ -41,6 +42,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from latexnorm import pretty, strip_wrappers  # noqa: E402
 from postprocess import SPANS, markdown_spans  # noqa: E402
 from isolated_worker import IsolationUnavailable, run_isolated  # noqa: E402
+from review_figures import definitions, images  # noqa: E402
 
 STANDALONE = r"""\documentclass[preview,border=2pt,varwidth=%(width)s]{standalone}
 \usepackage{amsmath,amssymb,amsfonts}
@@ -269,21 +271,30 @@ def _measure_items(items, pdf_bytes, work, dpi, threshold, have_tex):
                     _check_formula(doc, item, render_dir, dpi, threshold)
                 except IsolationUnavailable as exc:
                     item.update(status="unavailable", compiles=None, flag=None, error=str(exc))
-                except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as exc:
+                except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired, pymupdf.mupdf.FzErrorBase) as exc:
                     item.update(status="failed", flag=True, error=str(exc))
     except ImportError as exc:
         for item in pending:
             if not item["error"] and item["status"] == "unavailable":
                 item["error"] = str(exc)
-    except (OSError, ValueError, RuntimeError) as exc:
+    except (OSError, ValueError, RuntimeError, pymupdf.mupdf.FzErrorBase) as exc:
         for item in pending:
             if not item["error"] and item["status"] == "unavailable":
                 item.update(status="failed", flag=True, error=str(exc))
 
 
+def _validate_element_settings(dpi, threshold):
+    if type(dpi) is not int or not 36 <= dpi <= 600:
+        raise ValueError("dpi must be an integer from 36 to 600.")
+    if (type(threshold) not in (int, float) or not math.isfinite(threshold)
+            or not 0 <= threshold <= 1):
+        raise ValueError("threshold must be a finite number from 0 to 1.")
+
+
 def check_elements(pdf: Path, content_list: Path, work: Path, dpi: int = 150,
                    threshold: float = 0.5, kinds=("equation",), *, md: Path | None = None) -> dict:
     """Compare delivered equations with matched source crops, or check the sidecar itself."""
+    _validate_element_settings(dpi, threshold)
     have_tex = shutil.which("pdflatex") is not None
     rep = {"pdf": str(pdf), "pdf_sha256": None, "content_list": str(content_list),
            "content_list_sha256": None, "md": str(md) if md else None,
@@ -360,6 +371,7 @@ def check_document(pdf: Path, md: Path, work: Path) -> dict:
            "error": "", "word_recall": None, "number_recall": None,
            "n_words_original": 0, "n_numbers_original": 0}
     rep.update(number_occurrence_metrics("", ""))
+    native_errors = ()
     try:
         pdf_bytes = pdf.read_bytes()
         rep["pdf_sha256"] = hashlib.sha256(pdf_bytes).hexdigest()
@@ -371,15 +383,18 @@ def check_document(pdf: Path, md: Path, work: Path) -> dict:
             rep.update(status="unavailable", error=" and ".join(missing) + " not found")
             return rep
         import pymupdf
+        native_errors = (pymupdf.mupdf.FzErrorBase,)
         work.mkdir(parents=True, exist_ok=True)
         render_dir = Path(tempfile.mkdtemp(prefix="document-", dir=work))
-        text = re.sub(r"!\[[^\]]*\]\([^)]*\)", "", text)
+        for image in reversed(list(images(text, definitions([text])))):
+            text = text[:image.start] + text[image.end:]
         text = re.sub(r"<!--.*?-->", "", text, flags=re.DOTALL)
         clean = render_dir / "roundtrip.md"
         clean.write_text(text, encoding="utf-8")
         out_pdf = render_dir / "roundtrip.pdf"
         proc = run_isolated([rep["pandoc"], clean.name, "-o", out_pdf.name, "--pdf-engine=xelatex",
                              "--pdf-engine-opt=-no-shell-escape", "-V", "geometry:margin=2cm",
+                             "-V", "pagestyle:empty",
                              "--from", "markdown+tex_math_dollars+raw_html"],
                             render_dir, timeout=300, executables=[rep["xelatex"]])
         if proc.returncode != 0 or out_pdf.is_symlink() or not out_pdf.is_file():
@@ -393,7 +408,7 @@ def check_document(pdf: Path, md: Path, work: Path) -> dict:
     except (ImportError, IsolationUnavailable) as exc:
         rep.update(status="unavailable", error=str(exc))
         return rep
-    except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as exc:
+    except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired, *native_errors) as exc:
         rep["error"] = str(exc)
         return rep
     ow, bw = _words(orig), _words(back)
@@ -428,6 +443,11 @@ def main() -> int:
     d.add_argument("--out", type=Path)
     d.add_argument("--work", type=Path)
     args = ap.parse_args()
+    if args.cmd == "elements":
+        try:
+            _validate_element_settings(args.dpi, args.threshold)
+        except ValueError as exc:
+            ap.error(str(exc))
     work = args.work or Path(tempfile.mkdtemp(prefix="pdfx_roundtrip_"))
     if args.cmd == "elements":
         rep = check_elements(args.pdf, args.content_list, work, args.dpi, args.threshold, md=args.md)

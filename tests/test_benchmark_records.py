@@ -2,6 +2,7 @@
 # Copyright 2026 PDFEXTRACTOR contributors
 """The difficult-set CLI and its HTML renderer must agree on the current readings."""
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -64,6 +65,22 @@ class BenchmarkRecordsTests(unittest.TestCase):
         self.review()
         self.assertIn(f"<pre>marker reading. {READING}</pre>", self.page.read_text())
         self.assertNotIn("obsolete flat copy", self.page.read_text())
+
+    def test_home_paths_expand_and_default_report_stays_in_outputs(self):
+        self.local.write_text('inputs = "~/inputs"\noutputs = "~/outputs"\n')
+        inputs = self.base / "inputs"
+        inputs.mkdir()
+        shutil.copyfile(ROOT / "tests/fixtures/pdf/F02_tables.pdf", inputs / f"{DOC}.pdf")
+        tracked_before = (ROOT / "bench/report.json").read_bytes()
+        self.addCleanup((ROOT / "bench/report.json").write_bytes, tracked_before)
+        env = dict(os.environ, HOME=str(self.base))
+        command = [sys.executable, str(ROOT / "bench/run.py"), "--registry", str(self.registry),
+                   "--engines", "quick,marker", "--local", str(self.local), "--only", "D5"]
+        result = subprocess.run(command, env=env, cwd=self.base, capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        report = json.loads((self.base / "outputs/report.json").read_text())
+        self.assertTrue(report["documents"][DOC]["engines"]["quick"]["ok"])
+        self.assertEqual((ROOT / "bench/report.json").read_bytes(), tracked_before)
 
     def test_failed_forced_rerun_retires_comparison_and_review_until_retry(self):
         self.run_benchmark()

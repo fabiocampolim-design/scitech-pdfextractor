@@ -30,7 +30,7 @@ All notable changes to this project are recorded here. The format follows
   artifact before reuse. New drafts retain producer provenance, original
   page coordinates and portable figures; incomplete engines stay out of
   whole-book comparisons. Cleanup proposals survive assembly, and only
-  geometry-proven repeated furniture is removed across parts.
+  uncertain furniture remains available as a source-located proposal.
 - Native MinerU layout/model evidence is retained. Fresh reviews warn about
   substantial lines lost inside matched prose regions, using local ordered
   coverage and verified native movement evidence. Existing saved approvals
@@ -44,6 +44,22 @@ All notable changes to this project are recorded here. The format follows
   the repository, with annotation authorship and human approval state recorded.
 
 ### Fixed
+
+- Verified the December full review and repaired content preservation, numeric
+  comparison, table bounds, engine failures, book checkpoints, reader merges,
+  crop evidence and reviewed figure packaging. See `docs/REVIEW_CORRECTIONS.md`
+  for all review dispositions and regression coverage.
+- Registry definitions in saved book/retry provenance hash configured environment
+  values. Failed configuration-path inspection cannot expose a credential as a key.
+- Engine attempts have finite process-group deadlines; a later engine-local
+  filesystem failure does not discard an earlier successful primary reading.
+- TeX/Pandoc execution bounds output, address space, CPU, file sizes and monitored
+  aggregate job usage. Generated page numbers cannot earn measurement recall.
+- Pinned the tested MinerU CPU stack and shipped the local Marker service launcher
+  with durable model/binary setup instructions and model snapshot identities.
+- Benchmark home paths expand correctly, default reports stay under outputs,
+  weekly watch history survives reruns, strict manual builds report glyph failures,
+  and CI checks real compiler paths plus vendor reproducibility.
 
 - Public distribution uses project-level attribution and portable review-note
   links. The generated-fixture evidence bundle omits personal machine paths.

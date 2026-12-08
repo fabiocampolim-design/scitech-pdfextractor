@@ -49,7 +49,7 @@ _ACC_CHARS = "".join(re.escape(c) for c in ACCENT_MARKS)
 BLOCKS_AND_CODE = (
     r"(?P<fenced>^[ ]{0,3}(?P<fence>`{3,}|~{3,})[^\n]*\n.*?(?:^[ ]{0,3}(?P=fence)[`~]*[ \t]*(?=\n|$)|\Z))"
     r"|(?P<indented>^(?:(?: {4}|\t)[^\n]*(?:\n|\Z))+)"
-    r"|(?P<code>(?<![\\`])(?P<ticks>`+)(?!`).+?(?<!`)(?P=ticks)(?!`))"
+    r"|(?P<code>(?<![\\`])(?P<ticks>`+)(?!`)(?:(?!\n[ \t]*\r?\n).)+?(?<!`)(?P=ticks)(?!`))"
     r"|(?P<table><table\b[^>]*>.*?(?:</table>|\Z))"
     r"|(?P<bracket>\\\[.*?(?:\\\]|\Z)|\\\(.*?(?:\\\)|\Z))"
     r"|(?P<display>(?<!\\)\$\$.*?(?:(?<!\\)\$\$|\Z))")
@@ -62,14 +62,15 @@ LINK_MARKUP = re.compile(
     + r"|(?P<definition>^ {0,3}\[(?:\\.|[^\[\]\\\n])+]:[ \t]*(?:\n[ \t]*)?)"
     r"|(?P<link_open>]\([ \t]*(?:\n[ \t]*)?)|\\[\[\]\\]|(?P<label>\[)|(?P<close>])|(?P<blank>\n[ \t]*\n)"
     r"|(?P<autolink><(?:[a-z][a-z0-9+.-]+:[^\s<>]*|[^\s<>@]+@[^\s<>@]+)>"
-    r"|\bhttps?://(?:\[[a-f0-9:.]+\])?[^\s<>\[\]\"`]+)"
-    r"""|(?P<tag><(?:a|img)(?=[\s/>])(?:[^'"><]|"[^"]*"|'[^']*')*>)""",
+    r"|\b(?:(?:https?|ftp)://(?:\[[a-f0-9:.]+\])?|www\.|doi:)[^\s<>\[\]\"`]+)"
+    r"""|(?P<tag><[a-z][a-z0-9:-]*(?=[\s/>])(?:[^'"><]|"[^"]*"|'[^']*')*>)""",
     SPANS.flags,
 )
 HTML_ATTRIBUTE = re.compile(r"""\s+([^\s=/'"><]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s'"><]+)))?""")
 ANGLE_DESTINATION = re.compile(r"<(?:\\[^\n]|[^\\<>\n])*>")
 PRICE_AMOUNT = re.compile(r"\d+(?:[.,]\d+)*")
 PROSE_WORD = re.compile(r"(?<![\\A-Za-z])[A-Za-z]{2,}\b")
+PROSE_RUN = re.compile(r"(?<![\\A-Za-z])[A-Za-z]{2,}[ \t]+[A-Za-z]{2,}\b")
 PADDED_MATH = re.compile(r"[ \t]+[^$\n]+?[ \t]\$(?=$|[\s.,;:!?)}\]])")
 CONTROL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 LOST_DELIM_RE = re.compile(r"\\left\.\s*[^$]*?\\right\.")
@@ -80,10 +81,15 @@ MARGIN_PERMILLE = 120
 def _price_before_opener(md, span):
     """Identify a price whose apparent closing dollar starts the next expression."""
     body = span[0][1:-1]
+    body = body.lstrip(" \t")
     amount = PRICE_AMOUNT.match(body)
-    if not amount or span.end() == len(md):
+    if not amount:
         return False
+    if span.start() and md[span.start() - 1].isalpha():
+        return True  # Currency prefixes such as US$ and R$.
     between = body[amount.end():]
+    if span.end() == len(md):
+        return False
     if not between or between[-1] not in " \t([{`,;:–—-":
         return False
     following = md[span.end()]
@@ -91,7 +97,11 @@ def _price_before_opener(md, span):
         return True
     # Both delimiters can have spaces in extracted LaTeX. Treat the next
     # dollar as a padded opener only with evidence of prose after the price.
-    return bool(PROSE_WORD.search(between) and PADDED_MATH.match(md, span.end()))
+    padded = PADDED_MATH.match(md, span.end())
+    if not PROSE_RUN.search(between) or not padded:
+        return False
+    candidate = padded[0].strip().removesuffix("$").strip()
+    return bool(re.search(r"\d|[\\_^=+*/<>-]|\b[A-Za-z]\b", candidate))
 
 
 def markdown_spans(md, pattern=SPANS, pos=0):
@@ -202,7 +212,16 @@ def _prose(text, line, accents, report, remove):
                                                  + ACCENT_MARKS.get(mark, "\u0301" if mark == "'" else "\u0308"))
                 if len(composed) != 1:
                     return m[0]
-                inside_word = m.start() > 0 and piece[m.start() - 1].isalpha() and not m[0][-2].isspace()
+                before = piece[m.start() - 1:m.start()] if m.start() else ""
+                gap = piece[m.end(1):m.start(2)].replace("</sup>", "")
+                separated = bool(re.search(r"\s", gap))
+                inside_word = before.isalpha() and not separated
+                apostrophe = (mark in "´\u02ca'" and inside_word and base.lower() == "s"
+                              and not piece[m.end():m.end() + 1].isalpha())
+                if separated or before.isdigit() or apostrophe:
+                    _propose(report["suggestions"], line, m[0], composed,
+                             "The mark may be an apostrophe, prime or separate scientific symbol.")
+                    return m[0]
                 if mark == "˜":
                     # In Pe˜na and Educa¸c˜ao the base and the following letter
                     # continue a word. A standalone ˜N can mean approximately N.
@@ -212,7 +231,7 @@ def _prose(text, line, accents, report, remove):
                                  "The tilde may indicate approximation. Check the source before applying the accent.")
                         return m[0]
                 ambiguous = mark in "°^~" or (mark == "`" and not inside_word)
-                if ambiguous and not m[0].startswith("\\"):
+                if ambiguous:
                     _propose(report["suggestions"], line, m[0], composed,
                              "The mark can denote a unit, operator or accent.")
                     return m[0]
@@ -234,10 +253,15 @@ def repair_accents(text: str) -> tuple[str, int]:
 
 
 def _furniture_lines(md: str, blocks, suggestions) -> set[int]:
-    """Identify individual plain-text occurrences backed by sidecar evidence."""
+    """Propose furniture matches without assuming the extractor emitted them.
+
+    MinerU omits typed furniture from its Markdown. A matching body occurrence
+    cannot therefore be identified as that block by its text, order or count.
+    Keep these matches for review until occurrence-specific evidence exists.
+    """
     if not blocks:
         return set()
-    evidence = defaultdict(list)
+    evidence = set()
     pages = defaultdict(set)
     for b in blocks:
         literal = (b.get("text") or "").strip()
@@ -247,36 +271,23 @@ def _furniture_lines(md: str, blocks, suggestions) -> set[int]:
         bbox = b.get("bbox")
         margin = bbox and len(bbox) == 4 and (bbox[3] <= MARGIN_PERMILLE or bbox[1] >= 1000 - MARGIN_PERMILLE)
         possible = role in FURNITURE_TYPES or (role == "text" and (margin or not bbox) and not b.get("text_level"))
-        evidence[literal].append((role, possible))
+        if possible:
+            evidence.add(literal)
         if possible and b.get("page_idx") is not None:
-            pages[re.sub(r"\d+", "#", literal)].add(b["page_idx"])
+            pages[literal].add(b["page_idx"])
 
     starts = [0] + [m.end() for m in re.finditer("\n", md)]
     protected = set()
     for m in markdown_spans(md):
         protected.update(range(bisect_right(starts, m.start()), bisect_right(starts, m.end()-1)+1))
-    occurrences = defaultdict(list)
     for number, line in enumerate(md.split("\n"), 1):
         literal = line.strip()
         if number in protected or line.startswith(("    ", "\t")) or literal.startswith(("#", "|", ">", "<", "![")):
             continue
-        if literal in evidence and len(pages[re.sub(r"\d+", "#", literal)]) >= 2:
-            occurrences[literal].append(number)
-
-    remove = set()
-    for literal, lines in occurrences.items():
-        entries = evidence[literal]
-        if len(lines) == len(entries):
-            # A literal can be both the byline and a later running header.
-            for number, (role, possible) in zip(lines, entries):
-                if role in FURNITURE_TYPES:
-                    remove.add(number)
-                elif possible:
-                    _propose(suggestions, number, literal, "", "Repeated text lacks an explicit header or footer label.")
-        elif len(lines) > sum(not possible for _, possible in entries):
-            for number in lines:
-                _propose(suggestions, number, literal, "", "PDF blocks and Markdown occurrences cannot be matched uniquely.")
-    return remove
+        if literal in evidence and len(pages[literal]) >= 2:
+            _propose(suggestions, number, literal, "",
+                     "PDF furniture and a body occurrence can share this text. Check the source occurrence before removing it.")
+    return set()
 
 
 def strip_furniture(text: str, blocks: list[dict] | None) -> tuple[str, int]:
@@ -300,6 +311,8 @@ def _clean_spans(md, latex, accents, entities, suggestions=None, remove=()):
             body = original[len(delimiter):-len(delimiter)]
             if original.endswith(delimiter) and len(original) > 2*len(delimiter):
                 candidate, reason = delivery_format(body, entities, latex)
+                if kind == "inline" and PROSE_RUN.search(body):
+                    reason = "The dollar-delimited reading may be prose or shell variables rather than mathematics."
                 if latex and delimiter == "$$" and not reason:
                     candidate = "\n" + candidate.strip() + "\n"
                 proposed = delimiter + candidate + delimiter
@@ -307,7 +320,7 @@ def _clean_spans(md, latex, accents, entities, suggestions=None, remove=()):
                     _propose(report["suggestions"], line, original, proposed, reason)
                 else:
                     value = proposed
-                    report["latex"] += int(latex)
+                    report["latex"] += int(latex and value != original)
                     report["entities"] += int(entities and "&" in body and html.unescape(body) != body)
         out.append(value)
         line += original.count("\n")

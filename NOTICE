@@ -31,6 +31,12 @@ governed by its own terms:
   licence from the authors).
 - pdflatex, xelatex and pandoc are invoked as external programs for the
   fixture suite and the round-trip checks and are not distributed here.
+- Docling (docling-project/docling) is an optional external engine. Its
+  code and separately downloaded models retain their upstream licences.
+
+The local reader redistributes JavaScript, CSS and font files from
+markdown-it, markdown-it-texmath, KaTeX and DOMPurify. Their complete
+copyright and licence notices are retained in review_ui/vendor/LICENSES.txt.
 
 This project is independent and is not affiliated with, endorsed by or
 supported by OpenDataLab, the Shanghai AI Laboratory, Artifex, Datalab,

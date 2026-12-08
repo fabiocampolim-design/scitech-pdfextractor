@@ -1,5 +1,8 @@
 # How PDFEXTRACT coordinates its tools
 
+Historical recovered-code report. Its baseline identifies private source
+history; current unreleased behavior is in [the manual](docs/USER_MANUAL.md).
+
 Recovered version 0.10.0 · Git commit `ec81ee0842adfb395d9614a4fd740384778f3e94` · reviewed 1 December 2026
 
 **First maintained release.** Linux is the sole target for this release. Private source locations and downstream callers are anonymized below.

@@ -73,7 +73,7 @@ class ReaderAlignmentTests(unittest.TestCase):
         reconstructed = "".join(i["source_separator"] + i["text"] for i in items) + doc["source_suffix"]
         self.assertEqual(reconstructed, text)
 
-    def test_source_geometry_puts_full_width_title_then_left_and_right_columns(self):
+    def test_source_geometry_locates_columns_without_reordering_delivered_reading(self):
         titles = ["Column one begins", "Column one continues", "Column two begins", "Column two continues"]
         positions = [
             (320, 140, titles[2]),
@@ -90,15 +90,16 @@ class ReaderAlignmentTests(unittest.TestCase):
             [i["text"] for i in items],
             [
                 "# Document spanning title",
-                "## " + titles[0],
-                titles[1],
                 "## " + titles[2],
                 titles[3],
                 "Mystery.",
+                "## " + titles[0],
+                titles[1],
             ],
         )
-        self.assertTrue(items[-1]["position_uncertain"])
-        self.assertFalse(items[-1]["locations"])
+        self.assertTrue(items[3]["position_uncertain"])
+        self.assertFalse(items[3]["locations"])
+        self.assertGreater(items[1]["locations"][0]["bbox"][0], items[4]["locations"][0]["bbox"][0])
 
     def test_caption_alone_never_accounts_for_the_image_it_describes(self):
         block = dict(

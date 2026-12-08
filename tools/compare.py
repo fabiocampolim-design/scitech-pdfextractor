@@ -63,8 +63,8 @@ SCIENTIFIC_NUMBER = re.compile(
 WORD = r"[^\W\d_]+"
 SUFFIX_RE = re.compile(r"\s*(%|°\s*[CFK]?|" + WORD + r"(?:\s*[/·⋅*]\s*" + WORD + r")*)")
 OPERATORS = re.compile(r"[+\-±∓=<>≈≠≤≥×·÷]")
-NEGATION = re.compile(r"\b(?:no(?!\.\s*\d)|not|never|without|cannot)\b|n['’]t\b")
-INLINE_RE = re.compile(r"(?<!\$)\$(?!\$)([^$\n]+?)\$(?!\$)")
+NEGATION = re.compile(r"\b(?:no(?!\.\s*\d)|not|never|without|cannot|none|neither|nor|nothing|nobody|nowhere)\b|n['’ʼ‘]t\b")
+INLINE_RE = re.compile(r"(?<![\\$])\$(?!\$)((?:\\.|[^$\\\n])+?)(?<!\\)\$(?!\$)")
 IMAGE_RE = re.compile(r"^!\[[^\]]*\]\([^)]*\)\s*$")
 HEADING_RE = re.compile(r"^#{1,6}\s+")
 MATH_TOKEN = "⟨m⟩"
@@ -81,6 +81,7 @@ class Unit:
     grid: list | None = None
     cells: tuple = ()    # normalized table rows, including empty cells
     literal_code: bool = False
+    diagnostics: tuple = ()
 
 
 GREEK = {"alpha": "α", "beta": "β", "gamma": "γ", "delta": "δ", "epsilon": "ε", "varepsilon": "ε", "zeta": "ζ",
@@ -101,7 +102,7 @@ def _math_plain(latex: str) -> str:
     # Spaces inside a TeX text argument are printed. Keep them through the
     # math-mode canonicalizer so that e.g. metres times seconds stays distinct
     # from milliseconds. The marker is removed before any text is compared.
-    latex = re.sub(r"(\\(?:text|textrm)\s*\{)([^{}]*)(\})",
+    latex = re.sub(r"(\\(?:text|textrm|mbox|textit|textbf|textsf|texttt|textnormal)\s*\{)([^{}]*)(\})",
                    lambda m: m[1] + re.sub(r"\s+", "\ue000", m[2].strip()) + m[3], latex)
     s = canonical(latex).replace("\ue000", " ")
     s = _FORMAT_CMDS.sub("", s)
@@ -116,6 +117,8 @@ def _plain(s: str, math: str = "placeholder") -> str:
     one that writes LaTeX ($E_0 + i\\Gamma$) then compare on their prose,
     not on their notation."""
     s = unicodedata.normalize("NFC", s)
+    s = re.sub(r"\b(\w+)n['’ʼ‘]t\b", lambda m: {"wo": "will", "sha": "shall", "ca": "can"}.get(m[1].lower(), m[1]) + " not", s, flags=re.I)
+    s = re.sub(r"\bcannot\b", "can not", s, flags=re.I)
     if math == "plain":
         s = INLINE_RE.sub(lambda m: " " + _math_plain(m.group(1)) + " ", s)
     else:
@@ -138,7 +141,11 @@ def _scientific_numbers(text: str) -> str:
         sign = "-" if raw.startswith(("-", "−")) and digits != "0" else ""
         return match["coefficient"] + "e" + sign + digits
 
-    return SCIENTIFIC_NUMBER.sub(reading, _numeric_superscripts(text))
+    text = SCIENTIFIC_NUMBER.sub(reading, _numeric_superscripts(text))
+    # A bare power is also an explicit scientific reading. Do not turn its
+    # exponent into an ordinary subtraction when flattening typography.
+    return re.sub(r"(?<![\w.])10\s*\^\s*(?:\{\s*([+−-]?\s*\d+)\s*\}|([+−-]?\s*\d+))",
+                  lambda m: "1e" + "".join((m[1] or m[2]).split()).replace("−", "-"), text)
 
 
 def _chars(s: str) -> str:
@@ -155,6 +162,8 @@ def _words_for_similarity(norm: str) -> list[str]:
 
 def _surface(text: str) -> str:
     """Flatten inline typography while retaining case, operators and units."""
+    text = re.sub(r"<(sup|sub)>\s*(.*?)\s*</\1>",
+                  lambda m: ("^{" if m[1].lower() == "sup" else "_{") + m[2] + "}", text, flags=re.I)
     text = INLINE_RE.sub(lambda m: " " + _math_plain(m[1]) + " ", text)
     text = _scientific_numbers(unicodedata.normalize("NFC", text))
     return re.sub(r"[{}_^`]", " ", text).replace("−", "-")
@@ -163,15 +172,28 @@ def _surface(text: str) -> str:
 def _cell_key(cell: str) -> tuple:
     # Separate words, numbers and symbols so that spaces around parentheses
     # or between a measurement and its unit do not affect equality.
-    return tuple(re.findall(WORD + r"|\d+|[^\w\s]", _surface(cell)))
+    roles = tuple("script" + m[1] + (m[2] if m[2] is not None else m[3]) for m in re.finditer(
+        r"([_^])\s*(?:\{([^{}]*)\}|([\w+−-]))", _scientific_numbers(cell)))
+    return tuple(re.findall(WORD + r"|\d+|[^\w\s]", _surface(cell))) + roles
 
 
 def _strip_display(s: str) -> str:
     s = s.strip()
     for a, b in (("$$", "$$"), ("\\[", "\\]")):
-        if s.startswith(a) and s.endswith(b) and len(s) >= 4:
-            return s[2:-2].strip()
+        if s.startswith(a):
+            end = display_close(s, b, 2)
+            if end is not None:
+                expression = s[2:end - len(b)].strip()
+                number = re.fullmatch(r"\s*\((\d+[a-z]?)\)\s*", s[end:])
+                return expression + (r" \tag{" + number[1] + "}" if number else "")
     return s
+
+
+def display_close(text, marker, start=0):
+    """Find a real closing delimiter, even when printed numbering follows it."""
+    pattern = r"(?<!\\)\$\$" if marker == "$$" else re.escape(marker)
+    match = re.compile(pattern).search(text, start)
+    return match.end() if match else None
 
 
 _COMMENTS = re.compile(r"<!--.*?-->", re.DOTALL)
@@ -208,6 +230,7 @@ def split_units(md: str) -> list[Unit]:
             u.words = [u.norm]
         elif kind == "table":
             u.grid = grid or []
+            u.diagnostics = tuple(getattr(grid, "diagnostics", ()))
             u.cells = tuple(tuple(_cell_key(c) for c in row) for row in u.grid)
             u.norm = " | ".join("".join(c) for row in u.cells for c in row)
             u.words = u.norm.split()
@@ -219,7 +242,7 @@ def split_units(md: str) -> list[Unit]:
 
     def pipe_table_at(pos):
         line = lines[pos].strip()
-        return line.startswith("|") or (
+        return (line.startswith("|") and line.count("|") > 1) or (
             pos + 1 < n and pipe_table_header(line, lines[pos + 1])
         )
 
@@ -240,14 +263,25 @@ def split_units(md: str) -> list[Unit]:
         if s.startswith("$$") or s.startswith("\\["):
             close = "$$" if s.startswith("$$") else "\\]"
             buf = [s]
-            if not (len(s) >= 4 and s.endswith(close)):
+            if display_close(s, close, 2) is None:
                 i += 1
                 while i < n:
                     buf.append(lines[i].strip())
-                    if lines[i].strip().endswith(close):
+                    if display_close(lines[i], close) is not None:
                         break
                     i += 1
-            add("display", "\n".join(buf))
+            text = "\n".join(buf)
+            stop = display_close(text, close, 2)
+            tail = text[stop:].strip() if stop is not None else ""
+            if stop is not None:
+                number = re.fullmatch(r"\((\d+[a-z]?)\)", tail)
+                if tail and not number:
+                    # Preserve unexpected same-line text as an ordinary unit.
+                    add("display", text[:stop])
+                    add("para", tail)
+                    i += 1
+                    continue
+            add("display", text)
             i += 1
             continue
         if s.lower().startswith("<table"):
@@ -489,12 +523,15 @@ class Report:
     empty: list = field(default_factory=list)   # engines excluded from comparison
     structured_only: list = field(default_factory=list)
     reference_candidates: list[str] | None = None
+    diagnostics: dict = field(default_factory=dict)
 
     def as_dict(self) -> dict:
         result = {"reference": self.reference, "engines": self.engines, "empty": self.empty,
                   "counts": self.counts, "spots": [s.as_dict() for s in self.spots]}
         if self.structured_only:
             result["structured_only"] = self.structured_only
+        if self.diagnostics:
+            result["diagnostics"] = self.diagnostics
         if self.reference_candidates is not None:
             result.update(status="reference_required", reference_candidates=self.reference_candidates)
         return result
@@ -556,7 +593,7 @@ def _agree(kind: str, a: Unit, b: Unit) -> tuple[bool, float, set[str]]:
     sim = unit_similarity(a, b)
     if kind == "table":
         gaps = set()
-        same = a.cells == b.cells
+        same = a.cells == b.cells and not a.diagnostics and not b.diagnostics
         for ra, rb in zip_longest(a.grid or [], b.grid or [], fillvalue=()):
             for ca, cb in zip_longest(ra, rb, fillvalue=""):
                 if ca != cb:
@@ -573,7 +610,10 @@ def _agree(kind: str, a: Unit, b: Unit) -> tuple[bool, float, set[str]]:
 
     a_surface, b_surface = _surface(a.text), _surface(b.text)
     gaps = _number_gap(a_surface, b_surface)
-    ok = (sim >= THRESHOLDS.get(kind, 0.9) and _negations(a.norm) == _negations(b.norm)
+    # Similarity locates readings; it cannot certify a missing sentence or a
+    # changed word. Agreement permits formatting/tokenization differences,
+    # while retaining all printed letters and digits in their original order.
+    ok = (a.chars == b.chars and _negations(a.norm) == _negations(b.norm)
           and not _inline_conflict(a.text, b.text)
           and OPERATORS.findall(a_surface) == OPERATORS.findall(b_surface))
     return ok and not gaps, sim, gaps
@@ -663,10 +703,12 @@ def compare(mds: dict[str, str], reference: str, blocks: list[dict] | None = Non
                       reference_candidates=candidates)
     skip_kinds = skip_kinds or {}
     units = {k: split_units(v) for k, v in mds.items()}
+    diagnostics = {k: [issue for unit in reading for issue in unit.diagnostics]
+                   for k, reading in units.items() if any(u.diagnostics for u in reading)}
     ref_units = units[reference]
     empty, structured_only = [], []
     for k, reading in units.items():
-        if k == reference or sum(len(u.words) for u in reading) >= MIN_WORDS:
+        if k == reference or sum(len(_plain(u.text, "plain").split()) for u in reading if u.kind in ("para", "heading") and not u.literal_code) >= MIN_WORDS:
             continue
         units[k] = [u for u in reading if u.kind not in skip_kinds.get(k, ()) and _usable_structure(u)]
         if units[k]:
@@ -687,10 +729,7 @@ def compare(mds: dict[str, str], reference: str, blocks: list[dict] | None = Non
             return False
         if o.chars in ref_chars:
             return True
-        if len(o.chars) > 600:
-            return False
-        m = difflib.SequenceMatcher(None, o.chars, ref_chars, autojunk=False)
-        return sum(bl.size for bl in m.get_matching_blocks()) / len(o.chars) >= 0.85
+        return False
 
     for k in others:
         m: dict[int, Group] = {}
@@ -705,7 +744,7 @@ def compare(mds: dict[str, str], reference: str, blocks: list[dict] | None = Non
                 o = units[k][g.other[0]]
                 if o.kind in skip_kinds.get(k, set()):
                     continue
-                if o.kind in ("display", "table") or (o.kind != "image" and len(o.words) >= 4
+                if o.kind in ("display", "table") or (o.kind != "image" and o.words
                                                        and seen.get(o.norm, 0) < 2 and not reference_has(o)):
                     extras.append(Spot("extra", o.index, o.text, "extra", {k: o.text}, {}, [], [], k))
                 continue
@@ -795,7 +834,7 @@ def compare(mds: dict[str, str], reference: str, blocks: list[dict] | None = Non
         counts[verdict] += 1
         spots.append(Spot(u.kind, u.index, u.text, verdict, per_engine, sims, faltering, sorted(gaps), None, page, bbox))
     spots.extend(extras)
-    return Report(reference, engines, spots, counts, empty, structured_only)
+    return Report(reference, engines, spots, counts, empty, structured_only, diagnostics=diagnostics)
 
 
 _RANK = {"disagree": 0, "extra": 1, "alone": 2, "majority": 3, "unchecked": 4, "agree": 5}
@@ -805,11 +844,11 @@ def critical_first(rep: Report) -> list[Spot]:
     return sorted(rep.spots, key=lambda s: (_RANK[s.verdict], 0 if s.numbers_differ else 1, s.index))
 
 
-def _short(text: str | None, n: int = 240) -> str:
+def _short(text: str | None, n: int | None = 240) -> str:
     if text is None:
         return "(missing)"
     t = " ".join(text.split())
-    return t if len(t) <= n else t[:n] + " …"
+    return t if n is None or len(t) <= n else t[:n] + " …"
 
 
 def reference_message(reference, candidates):
@@ -831,6 +870,8 @@ def render_report(rep: Report, title: str = "") -> str:
              f"{c.get('alone', 0)} alone"
              + (f", {c['unchecked']} unchecked" if c.get("unchecked") else ""), ""]
     ordered = critical_first(rep)
+    for engine, issues in rep.diagnostics.items():
+        lines += [f"Parser warnings ({engine}): " + "; ".join(issues), ""]
     extras_heading = "EXTRA — unmatched alternative readings" if rep.structured_only else "EXTRA — content the reference lacks"
     for verdict, heading in (("disagree", "DISAGREE — no unique strict majority"),
                              ("extra", extras_heading),
@@ -851,7 +892,7 @@ def render_report(rep: Report, title: str = "") -> str:
                 head += f"  missing in: {', '.join(s.faltering)}"
             lines.append(head)
             if verdict == "extra":
-                lines.append(f"- **{s.engine}**: {_short(s.per_engine[s.engine])}")
+                lines.append(f"- **{s.engine}**: {_short(s.per_engine[s.engine], None)}")
             elif verdict == "alone":
                 lines.append(f"- **{rep.reference}**: {_short(s.ref_text)}")
             else:
@@ -859,7 +900,7 @@ def render_report(rep: Report, title: str = "") -> str:
                     if k not in s.per_engine:
                         continue
                     sim = f" ({s.sims[k]:.2f})" if k in s.sims else ""
-                    lines.append(f"- **{k}**{sim}: {_short(s.per_engine.get(k))}")
+                    lines.append(f"- **{k}**{sim}: {_short(s.per_engine.get(k), None)}")
             lines.append("")
     lines += [f"## AGREE ({c['agree']})", "", "All participating readings passed the pairwise comparison at these spots.", ""]
     if c.get("unchecked"):

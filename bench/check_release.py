@@ -15,7 +15,7 @@ import json
 import re
 import sys
 from pathlib import Path
-from urllib.parse import unquote
+from urllib.parse import unquote, urlsplit
 
 import pymupdf
 
@@ -101,17 +101,43 @@ def run_artifact(folder, value, label):
     return path
 
 
-def inspect_image(uri, folder):
+def inspect_image(uri, folder, run_root=None):
     label = "embedded" if uri.startswith("data:image/") else uri
     try:
         if label == "embedded":
             image = base64.b64decode(uri.split(",", 1)[1], validate=True)
         else:
-            image = (folder / unquote(uri.strip("<>"))).read_bytes()
+            parsed = urlsplit(uri.strip("<>"))
+            if parsed.scheme or parsed.netloc:
+                raise EvidenceError("Image must be packaged within the run")
+            relative = unquote(parsed.path)
+            target = folder / relative
+            root = run_root or folder
+            if Path(relative).is_absolute() or not target.resolve().is_relative_to(root.resolve()):
+                raise EvidenceError("Image must resolve within the run")
+            image = target.read_bytes()
         pix = pymupdf.Pixmap(image)
         return dict(image=label, width=pix.width, height=pix.height)
-    except (OSError, ValueError, RuntimeError, IndexError) as exc:
+    except (EvidenceError, OSError, ValueError, RuntimeError, IndexError, pymupdf.mupdf.FzErrorBase) as exc:
         return dict(image=label, error=str(exc))
+
+
+def validate_truth(truth, case):
+    if not isinstance(truth, dict):
+        raise EvidenceError("Invalid truth: expected an object")
+    if case.startswith("F01"):
+        formulas = truth.get("formulas")
+        if not isinstance(formulas, list) or any(
+                not isinstance(f, dict) or not isinstance(f.get("latex"), str)
+                or not isinstance(f.get("display"), bool) for f in formulas):
+            raise EvidenceError("Invalid truth formulas: expected latex and display fields")
+    if case == "F02_tables":
+        tables = truth.get("tables")
+        if not isinstance(tables, list) or len(tables) < 2 or any(
+                not isinstance(t, dict) or not isinstance(t.get("grid"), list) or not t["grid"]
+                or any(not isinstance(row, list) or not row or any(not isinstance(c, str) for c in row)
+                       for row in t["grid"]) for t in tables):
+            raise EvidenceError("Invalid truth tables: expected the known grids including the signed numeric table")
 
 
 def table_results(text, truth):
@@ -186,7 +212,7 @@ def check_evidence(inputs, runs, engine, case, row):
     alternate = run_artifact(path.parent, str(md.parent.relative_to(path.parent) /
                              (case + ".alt") / (engine + ".md")), "alternative Markdown")
     if alternate.exists() or alternate.is_symlink():
-        row["alternate_images"] = [inspect_image(m[1] or m[2], alternate.parent)
+        row["alternate_images"] = [inspect_image(m[1] or m[2], alternate.parent, path.parent)
                                    for m in IMAGE.finditer(read_text(alternate))]
         if any("error" in img for img in row["alternate_images"]):
             errors.append("A copied alternative has a broken image link")
@@ -221,6 +247,7 @@ def check_evidence(inputs, runs, engine, case, row):
         errors.append("The known source figure is missing from the Markdown")
     if case != "plot_trial":
         truth = read_json(inputs / (case + ".json"))
+        validate_truth(truth, case)
     if case.startswith("F01"):
         expected = [f["latex"] for f in truth["formulas"] if f["display"]]
         observed = [re.sub(r"\\quad\s*\(\d+\)\s*$", "", expr) for expr in DISPLAY_RE.findall(text)]

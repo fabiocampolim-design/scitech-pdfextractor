@@ -1,9 +1,9 @@
 # SciTech PDF Extractor — User Manual
 
-Version 0.10.0. This
-manual lists **every feature and every known limitation** of the tool. The
-README must not contradict it; `tests/test_docs_guard.py` fails when a
-command-line flag is missing here.
+Development checkout after version 0.10.0; changes are listed under
+Unreleased in the changelog. This manual describes maintained workflows
+and their limitations. `tests/test_docs_guard.py` checks public CLI flags
+in their owning manual section and AGENTS entry.
 
 For the everyday Linux workflow and copyable agent prompts, start with the [CLI and agent quickstart](LINUX_QUICKSTART.md).
 
@@ -13,7 +13,7 @@ For the everyday Linux workflow and copyable agent prompts, start with the [CLI 
 scans) into Markdown with LaTeX formulas, HTML tables, extracted images and a
 sidecar that records where every block sat on its page. The maintained checkout targets Linux. Its default engine is MinerU with the
 CPU-capable `pipeline` backend. Post-processing formats supported LaTeX,
-repairs split accents and removes identified running headers and footers. A fixture suite
+repairs unambiguous split accents and proposes uncertain furniture cleanup. A fixture suite
 with documents of known content measures every one of those steps.
 
 ## 2. Installation
@@ -31,6 +31,9 @@ python pipeline/extract.py --selftest
 
 The environment file installs the default engine. Additional engines use their
 own interpreters, weights and registry entries. [Tested Linux versions and settings](LINUX_CPU_TEST.md)
+The [tested CPU installation recipe](INSTALL_LINUX.md) includes package pins,
+durable model locations, pinned model revisions and the packaged Marker service
+setup. Unpinned MinerU major upgrades are not supported by this adapter.
 
 Copy `engines.toml` to `~/.config/pdfextractor/engines.toml` (or the
 `pdfextractor/` directory under `$XDG_CONFIG_HOME`). Set each `[python]`
@@ -136,7 +139,7 @@ python pipeline/extract.py book.pdf --engines mineru --pages 41-120 --part-pages
 `--pages START-END` alone extracts one selected part. `--part-pages N`
 without `--pages` covers the whole PDF. `--resume` requires one of these
 options and reuses only completed parts with matching PDF bytes, page
-interval, extraction settings and engine configuration, after checking
+interval, extraction settings and effective engine environment/configuration, after checking
 recorded artifact fingerprints. Changed, missing or damaged part evidence
 is extracted again. These options require a single PDF; invalid ranges,
 nonpositive sizes and incompatible `--raw` fail before output is created.
@@ -152,21 +155,31 @@ travel together. Combined block indexes refer to the original PDF pages.
 The reader checks only the selected interval for missing pages. External
 alternative runs must cover the same interval.
 
+The latest filename shortcut can point to a selected interval; check `page_ranges`
+in its `run.json` before treating it as a whole-book extraction. Ambiguous names
+use permanent run paths, while previous runs remain available.
+
 An engine must succeed on every selected part to appear as a whole-book
 reading. Only complete readings enter the combined comparison; incomplete
-engine evidence remains with its parts. `--keep-raw` retains native raw
-Markdown and sidecars per part. There is no assembled raw shortcut because
+engine evidence remains with its parts. Native raw Markdown and sidecars are
+retained per part regardless of `--keep-raw`; toggling that flag alone does not
+invalidate a checkpoint. A fallback result retains its actual producer and is
+retried for the primary engine on a later resume. There is no assembled raw shortcut because
 joining parts changes the document. Earlier drafts and approved reviews
 remain in their own runs.
 
 The assembled MinerU reading carries cleanup proposals from every part.
 Each proposal retains its original raw file and line, with a separate
 location in the delivered copy. Repeated uncertain targets stay marked.
-The final furniture pass can remove a running line proven repeated across
-parts using its source geometry. `<name>.assembled.md` retains the joined
-draft before that pass; the untouched engine readings remain per part.
+Furniture candidates retain source geometry and remain proposals when their
+delivered occurrence is uncertain. `<name>.assembled.md` retains the joined
+draft and is also available beside a published cleanup shortcut; untouched
+engine readings remain per part.
 
 ### Whole-paper review
+
+The server binds to loopback and rejects cross-site browser requests. It has
+no per-user authentication; local clients can access a running session.
 
 ```bash
 python pipeline/review.py results/paper.md
@@ -405,6 +418,7 @@ Flags of `extract.py`:
 | `--quick` | pymupdf4llm instead of MinerU: no OCR, no formula or table recognition, near-instant |
 | `--lang` | MinerU OCR language hint (default `ch`, which covers English; see §6) |
 | `--retries` | automatic retries after a MinerU failure (default 1) |
+| `--timeout` | finite positive seconds per engine attempt, including each book part (default 3600); a timeout terminates that attempt's process group |
 | `--fallback` | after the retries, fall back to `--quick` instead of leaving the file unprocessed |
 | `--no-blocks` | do not write the `.blocks.json` sidecar |
 | `--raw` | deliver MinerU's Markdown untouched (no post-processing) |
@@ -438,16 +452,16 @@ python tools/postprocess.py paper.md --blocks paper.blocks.json -o clean.md --re
 | `-o`, `--out` | output file (default: overwrite the input) |
 | `--no-latex` | keep the formula model's token spacing |
 | `--no-accents` | do not repair split accents |
-| `--no-furniture` | do not remove repeated page furniture |
+| `--no-furniture` | do not inspect repeated page furniture or propose its removal |
 | `--no-entities` | do not unescape HTML entities inside formulas |
 | `--report` | print the per-pass counts as JSON |
 
-Cleanup uses the original Markdown and its ordered MinerU blocks. It removes
-repeated page headers, footers and page numbers when the literal line can be
-matched to a block with the corresponding label. A byline can therefore
-survive even when later pages repeat the author’s name. Margin location alone
-is a reason to ask for review. Headings, fenced code, tables and displayed
-equations retain matching numbers and text.
+Cleanup uses the original Markdown and its ordered MinerU blocks. A repeated
+header, footer or page number is proposed for review: its literal text and
+block label cannot alone prove which delivered occurrence it names. Matching
+body text and author bylines remain intact. Headings, code, tables and displayed
+equations retain matching numbers and text. Book assembly uses LF line boundaries
+consistently, including when native readings contain other control separators.
 
 The formula pass can normalize tokenized decimals and common math notation.
 If a proposed edit joins characters inside a unit, changes an empty argument,
@@ -463,6 +477,10 @@ autolinks, plain HTTP(S) addresses, and HTML link and image addresses.
 When a draft is copied to a different directory, figure delivery can still
 adjust a relative image path.
 Ambiguous degree signs, operators and lost control bytes are recorded for review.
+Prime-like apostrophes beside digits and possessives stay literal. Markdown
+escapes such as `\~N` cannot bypass accent ambiguity checks, and an accent is
+never composed across a word boundary. `latex` counts applied formula changes;
+preserved control characters contribute proposals, not successful repairs.
 A spacing tilde can also mean approximation. The draft keeps `˜N observations`
 and offers `Ñ` as a possible reading. Within words, cleanup still repairs
 split accents such as `S˜ao Paulo` → `São Paulo`.
@@ -506,6 +524,10 @@ file. A failed check returns exit code 2 and retains
 the previous baselines and report. A partial refresh keeps the other fixtures’
 scores and lists the updated fixtures in the report. If publication is
 interrupted, the next fixture invocation restores the previous batch first.
+The per-fixture `provenance` records actual extraction time, versions, run ID,
+input and artifact fingerprints. `scoring` has its own timestamp and inputs;
+rescoring saved Markdown does not relabel it as a newly produced extraction.
+Partial refreshes preserve producer metadata for unselected fixtures.
 
 Metrics (`tools/score.py`, flags `--md`, `--truth`, `--json`): text word
 similarity, headings found, accented words intact, furniture leaks (must be
@@ -563,6 +585,9 @@ its crop is flagged. On the reference machine correct fixture formulas score
 0.75–0.83 and a formula with lost bars and a dropped matrix row scores 0.33.
 Heuristic: it ranks, it does not certify; on real papers read the flagged
 blocks against the page rather than trusting the threshold.
+`--dpi` must be 36–600 and `--threshold` must be finite and within 0–1.
+Invalid settings fail before creating outputs. A failed element retains its
+diagnostic while later elements continue.
 
 `document` flags: `--pdf`, `--md`, `--out`, `--work`. Compiles the Markdown
 with pandoc + xelatex (must compile) and compares the regenerated PDF's text
@@ -572,12 +597,18 @@ keeping one of three identical numbers gives one third occurrence recall.
 The report includes original, retained, missing and extra occurrence totals
 and counted missing/extra token strings. No original numbers means no
 occurrence recall score. Word recall still measures unique word types.
+The generated document has no automatic page numbers, so a generated footer
+cannot earn recall credit for an omitted measurement. Explicit document content
+still contributes to these whole-document counts.
 Never a pixel comparison of pages; see `docs/ROUNDTRIP.md` for why.
 
 Both render paths run third-party TeX and Markdown inside a Linux bubblewrap
 worker with no network and no private host files. Public system runtime
 files are read-only; only a fresh job directory is writable. Shell escape
-is disabled and compiler deadlines remain bounded. Missing or unusable
+is disabled and compiler deadlines remain bounded. Public runtime mounts are
+readable; host home directories and private configuration are not mounted.
+Output capture is bounded, with address-space, CPU, file-size and monitored
+aggregate job limits. Missing or unusable
 isolation produces an unavailable check. A private TeX installation whose
 runtime cannot be exposed safely also remains unavailable.
 
@@ -592,6 +623,10 @@ python tools/compare.py mineru=a.md docling=b.md quick=c.md --ref mineru --block
 `engines.py` accepts `--registry` (same lookup as extraction), `--select`,
 `--run`, `--pdf`, `--out`, `--timeout` (seconds per engine run). Without
 flags it lists every engine with its availability.
+The optional `tools/marker_service.py` launcher takes `--llama-server`,
+`--models`, `--threads`, `--startup-timeout`, `--timeout`, then `--` and its
+Marker command. Its normal use is through the shipped registry; see the
+[installation recipe](INSTALL_LINUX.md#optional-marker-fast-mode).
 `compare.py` takes `engine=path.md` pairs; flags `--ref` (default: the
 first pair), `--blocks` (the reference's sidecar, adds page numbers to the
 spots), `--no-formulas` (comma list of engines that do not produce
@@ -606,6 +641,11 @@ agreement. A majority requires more than half the participating engines to
 agree pairwise. A tie remains a disagreement. Engine agreement can still
 reflect a shared extraction error. The whole-paper reader includes these
 items so you can check them against the source.
+Similarity locates candidates; agreement also requires the same normalized
+letter/digit content. Changed words, lost sentences and short unmatched readings
+remain visible. Table-only fragments do not vote on unrelated prose. Superscript
+and subscript roles, SI unit case and separated digits remain distinct. Invalid
+HTML spans are diagnosed locally; expanded grids are limited to 10,000 cells.
 
 ### 5.4 The benchmark harness (`bench/`)
 
@@ -616,8 +656,10 @@ authors, a Greek-symbol table); `bench/local.toml` (gitignored) says where
 the PDFs and outputs live. `python bench/run.py --engines all` runs every
 available engine on every document (`--only D4`, `--timeout`,
 `--compare-only` to re-run just the comparison, `--local` for another
-local file), records timings, and writes one comparison per document plus
-`bench/report.json` (counts and timings only — no document text).
+local file; `--registry` overrides the engine registry), records timings,
+and writes one comparison per document plus `<outputs>/report.json`
+(counts and timings only — no document text). `--report FILE` writes an
+additional report copy. `~/` paths in the local file expand to the user's home.
 Each engine’s latest run record identifies the Markdown, including Marker’s
 nested file, and any source coordinates. An ordinary invocation reuses a
 successful record with an existing draft and retries failures. Use `--force`
@@ -630,6 +672,12 @@ sidecar and every engine's text; flags `--only`, `--local`, `--outdir`, and
 small crops, a document switcher) fit for sharing. The documents themselves
 are never committed.
 
+`python bench/check_release.py INPUTS RUNS --out checks.json` checks the
+20 generated-fixture release cases (`-o` is the short form of `--out`).
+Malformed truth, run records and corrupt or escaping image paths become
+case errors while later cases continue. Table positions are checked in source
+reading order; an extra caption row can therefore produce positional mismatches.
+
 After a rerun, regenerate the HTML with the same `--outdir` and `--combined`
 destinations to refresh those copies. When fewer than two readings qualify,
 the runner retires the document’s comparison. The review command clears its
@@ -641,8 +689,10 @@ rendering HTML. Rerun an engine if its draft has no run record.
 
 `python docs/build_manual.py` builds this file to HTML and PDF (flags
 `--outdir`, `--no-pdf`, `--strict`, `-v`/`--verbose`).
+`--strict` fails on missing rendering tools, conversion failures and missing
+PDF glyphs. HTML conversion errors return a diagnostic without a traceback.
 
-### 5.4 Upstream watch
+### 5.6 Upstream watch
 
 `python scripts/watch_upstream.py --weekly` fetches MinerU's releases,
 updated issues and pull requests and the PyPI versions of `mineru`,
@@ -650,9 +700,12 @@ updated issues and pull requests and the PyPI versions of `mineru`,
 `docs/watch/YYYY-WW.md` ending with the project's own open findings to
 re-check. Flags: `--weekly`, `--snapshot` (store the state without a
 report), `--state-dir`, `--outdir`, `--log-dir`, `--quiet`, `--version`.
-Exit 1 when the network is unreachable. `scripts/register_watch_task.ps1`
-schedules it weekly in Windows Task Scheduler (`-Python`, `-Day`, `-At`,
-`-Remove`, `-DryRun`, `-Version`). Only public metadata is kept: numbers,
+Exit 1 when the network or saved state is unusable. Repeating a weekly run
+preserves earlier changes; later updates are appended, and state publication
+is atomic. `scripts/register_watch_task.ps1` is a historical Windows Task
+Scheduler helper (`-Python`, `-Day`, `-At`, `-Remove`, `-DryRun`, `-Version`),
+not a maintained Linux scheduler. A cron or systemd timer can invoke the same
+`--weekly` command. Only public metadata is kept: numbers,
 titles, states, dates, URLs; never comment bodies or identities.
 
 ### Private crop regressions
@@ -686,7 +739,7 @@ tests use generated PDFs; private papers and labels are never bundled.
   fixture, 100 % on the tables fixture. Run `roundtrip.py elements` on
   anything that matters and read the flagged blocks.
 - **Greek letters in dense tables.** MinerU's OCR model (`--lang ch`) has
-  read Ξ as 三 and Π as Ⅱ on a physics classification table; on the Greek
+  read Ξ as a CJK character and Π as Ⅱ on a physics classification table; on the Greek
   fixture it merged the Ξ and Π columns into one cell (table cells 39 %,
   shape wrong). Spot-check symbol-heavy tables by hand.
 - **Ligatures.** An `ff` ligature lost a letter in a heading
@@ -711,16 +764,23 @@ tests use generated PDFs; private papers and labels are never bundled.
 - **Only MinerU's `pipeline` backend.** Its `hybrid`/`vlm` backends are
   more accurate but Linux-only and need 8 GB of GPU memory; they are not
   wired in.
-- **Marker, Docling** are not part of the product. The merge experiment
-  under `docs/experiments/ensemble` is kept for the record and produced
-  worse output than MinerU alone (see `audits/` history in the CHANGELOG).
+- **Marker and Docling** are optional registered engines for comparisons and
+  reader retries. The historical automatic merge experiment under
+  `docs/experiments/ensemble` is separate from the maintained product.
 
 ## 7. Files
 
 ```
 pipeline/extract.py            the CLI
 pipeline/environment.yml       conda env spec (mineru + pymupdf4llm + pdfplumber)
-pipeline/setup.ps1             one-time setup
+pipeline/setup.ps1             historical Windows setup
+pipeline/review.py             local whole-paper reader
+tools/run_storage.py           permanent source/run histories and shortcuts
+tools/book_extract.py          verified page-part checkpoints and assembly
+tools/book_cleanup.py          joined cleanup evidence with delivered locations
+tools/pdf_regions.py           source-local native/raster retry evidence
+tools/review_state.py          revision-checked decisions, undo and exports
+review_ui/                     offline browser interface and bundled libraries
 tools/latexnorm.py             canonical + pretty LaTeX
 tools/score.py                 fixture scorer
 tools/postprocess.py           the post-processor

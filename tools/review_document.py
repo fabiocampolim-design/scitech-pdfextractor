@@ -17,8 +17,8 @@ import pymupdf
 
 import review_figures
 import review_lines
-from compare import Unit, align, compare, pipe_table_header, split_units
-from figure_links import _IMAGE, image_urls
+from compare import Unit, align, compare, display_close, pipe_table_header, split_units
+from figure_links import image_urls
 from latexnorm import pretty, strip_wrappers
 
 
@@ -28,9 +28,15 @@ START = re.compile(r"^ {0,3}(?:#{1,6}\s|<!--|\$\$|\\\[|!\[|<(?:img|picture|table
 INDENT = re.compile(r"^(?: {4}|\t)")
 
 
+def lf_lines(text):
+    """Retain exact LF/CRLF bytes without treating PDF control marks as lines."""
+    parts = text.split("\n")
+    return [part + "\n" for part in parts[:-1]] + ([parts[-1]] if parts[-1] else [])
+
+
 def chunks(md):
     """Emit the exact source of each block, including its internal whitespace."""
-    lines = md.splitlines(keepends=True)
+    lines = lf_lines(md)
     i = 0
     while i < len(lines):
         if not lines[i].strip():
@@ -73,10 +79,10 @@ def chunks(md):
         elif s.startswith(("$$", r"\[")):
             kind = "display"
             close = "$$" if s.startswith("$$") else r"\]"
-            if len(s) <= 2 or not s.endswith(close):
+            if display_close(s, close, 2) is None:
                 while i < len(lines):
                     i += 1
-                    if lines[i - 1].rstrip().endswith(close):
+                    if display_close(lines[i - 1], close) is not None:
                         break
         elif re.match(r"^<table\b", s, re.I):
             kind = "table"
@@ -148,21 +154,17 @@ def collect_assets(text, md_path, allowed_root, directory):
             return store(path.read_bytes(), path.suffix.lower())
         return p
 
-    def embedded(match):
-        if match["code"]:
-            return match[0]
-        name = next(k for k in ("angle", "bare", "html") if match[k] is not None)
-        data = IMAGE_DATA.fullmatch(match[name])
+    result = image_urls(text, move)
+    for occurrence in reversed(list(review_figures.images(result, review_figures.definitions([result])))):
+        data = IMAGE_DATA.fullmatch(occurrence.url)
         if not data:
-            return match[0]
+            continue
         try:
             path = store(base64.b64decode(data[2], validate=True), "." + data[1].lower()).as_posix()
-            start = match.start(name) - match.start()
-            return match[0][:start] + path + match[0][start + len(match[name]) :]
+            result = result[:occurrence.start] + occurrence.with_file(result, path) + result[occurrence.end:]
         except ValueError:
-            return match[0]
-
-    return _IMAGE.sub(embedded, image_urls(text, move))
+            continue
+    return result
 
 
 def preview(text, refs=None):
@@ -346,11 +348,9 @@ def _locations(parts, blocks, doc, native):
                     continue
         keys = []
         if kind == "image":
-            for m in _IMAGE.finditer(body):
-                if not m["code"]:
-                    url = next(m[k] for k in ("angle", "bare", "html") if m[k] is not None)
-                    if not url.lower().startswith("data:"):
-                        keys.append((kind, Path(unquote(urlsplit(url).path)).name))
+            for image in review_figures.images(body, review_figures.definitions([body])):
+                if not image.url.lower().startswith("data:"):
+                    keys.append((kind, Path(unquote(urlsplit(image.url).path)).name))
         elif kind == "display":
             keys.append((kind, pretty(strip_wrappers(body)).strip()))
         elif kind in ("para", "list", "heading", "table"):
@@ -899,7 +899,7 @@ def build_document(record, pdf, md_path, readings, assets):
         for i, (kind, txt, _) in enumerate(parts)
     ]
     offsets = [0]
-    for line in origin.splitlines(keepends=True):
+    for line in lf_lines(origin):
         offsets.append(offsets[-1] + len(line))
     end = 0
     for item, (_, text, line) in zip(items, parts):
@@ -943,7 +943,7 @@ def build_document(record, pdf, md_path, readings, assets):
             item["numbers_differ"] = sorted(set(previous).union(sp.numbers_differ)) if previous else sp.numbers_differ
     pending = json_file(md_path.with_suffix(".cleanup.json"), {}).get("suggestions", [])
     raw_path = md_path.with_suffix(".raw.md")
-    raw_lines = raw_path.read_text(encoding="utf-8").splitlines() if raw_path.is_file() else []
+    raw_lines = raw_path.read_bytes().decode("utf-8").split("\n") if raw_path.is_file() else []
     for proposal in pending:
         original = proposal.get("original", "")
         choices = [i for i, item in enumerate(items) if original and original in item["text"]]
@@ -954,7 +954,7 @@ def build_document(record, pdf, md_path, readings, assets):
         if (isinstance(interval, list) and len(interval) == 2 and
                 all(type(n) is int for n in interval) and 1 <= interval[0] <= interval[1]):
             choices = [i for i in choices if parts[i][2] <= interval[1] and
-                       parts[i][2] + max(1, len(parts[i][1].splitlines())) - 1 >= interval[0]]
+                       parts[i][2] + len(parts[i][1].split("\n")) - 1 >= interval[0]]
             if len(choices) == 1 or proposal.get("position_uncertain"):
                 for i in choices:
                     items[i]["cleanup"].append(proposal)
@@ -1055,14 +1055,16 @@ def build_document(record, pdf, md_path, readings, assets):
                     marker_range = interval
         if loc:
             page, box, _ = loc
-            anchor = page, ranks[page, tuple(box)]
+            # Geometry locates excerpts, but cannot override the engine's
+            # delivered order (unequal columns are inherently ambiguous).
+            anchor = max(anchor, (page, ranks[page, tuple(box)]))
             item.update(locations=[dict(page=page, bbox=box)], position_uncertain=False)
         elif item["kind"] == "page_marker" and primary == "marker":
             page = int(re.match(r"\{(\d+)\}", item["text"].strip())[1]) + 1
             if marker_range is not None:
                 page += marker_range[0] - 1
             if page in selected_pages and (marker_range is None or marker_range[0] <= page <= marker_range[1]):
-                anchor = page, -1
+                anchor = max(anchor, (page, -1))
         item["anchor_page"] = anchor[0]
         ordered.append((anchor, item))
         for extra in extras[i]:

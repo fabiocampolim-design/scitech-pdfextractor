@@ -44,10 +44,19 @@ from latexnorm import canonical, levenshtein, similarity  # noqa: E402
 from postprocess import SPANS  # noqa: E402
 
 DISPLAY_RE = re.compile(r"\$\$(.+?)\$\$", re.DOTALL)
-INLINE_RE = re.compile(r"(?<!\$)\$(?!\$)([^$\n]+?)\$(?!\$)")
+INLINE_RE = re.compile(r"(?<![\\$])\$(?!\$)((?:\\.|[^$\\\n])+?)(?<!\\)\$(?!\$)")
 PIPE_SEPARATOR = re.compile(r"\|?\s*:?-{2,}:?\s*(?:\|\s*:?-{2,}:?\s*)*\|?")
 IMAGE_RE = re.compile(r"!\[[^\]]*\]\([^)]*\)")
 HEADING_RE = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$", re.MULTILINE)
+MAX_TABLE_CELLS = 10000
+
+
+class TableGrid(list):
+    """A usable partial grid with explicit diagnostics for malformed HTML."""
+
+    def __init__(self, rows=(), diagnostics=()):
+        super().__init__(rows)
+        self.diagnostics = list(diagnostics)
 
 
 class _TableParser(HTMLParser):
@@ -58,6 +67,17 @@ class _TableParser(HTMLParser):
         self.rows: list[list[tuple[str, int, int]]] = []
         self._cell: list[str] | None = None
         self._span = (1, 1)
+        self.diagnostics = []
+
+    def _span_value(self, attrs, key):
+        raw = attrs.get(key, "1") or "1"
+        if not re.fullmatch(r"[0-9]+", str(raw)) or not str(raw).strip("0"):
+            self.diagnostics.append(f"invalid {key}={raw!r}; using 1")
+            return 1
+        # Avoid converting an arbitrarily long untrusted integer.
+        if len(str(raw).lstrip("0")) > 5:
+            return MAX_TABLE_CELLS + 1
+        return int(str(raw).lstrip("0") or "0")
 
     def handle_starttag(self, tag, attrs):
         a = dict(attrs)
@@ -65,9 +85,11 @@ class _TableParser(HTMLParser):
             self.rows.append([])
         elif tag in ("td", "th"):
             self._cell = []
-            self._span = (int(a.get("rowspan", 1) or 1), int(a.get("colspan", 1) or 1))
+            self._span = (self._span_value(a, "rowspan"), self._span_value(a, "colspan"))
         elif tag == "br" and self._cell is not None:
             self._cell.append(" ")
+        elif tag in ("sup", "sub") and self._cell is not None:
+            self._cell.append("^{" if tag == "sup" else "_{")
 
     def handle_endtag(self, tag):
         if tag in ("td", "th") and self._cell is not None:
@@ -75,6 +97,8 @@ class _TableParser(HTMLParser):
                 self.rows.append([])
             self.rows[-1].append(("".join(self._cell), *self._span))
             self._cell = None
+        elif tag in ("sup", "sub") and self._cell is not None:
+            self._cell.append("}")
 
     def handle_data(self, data):
         if self._cell is not None:
@@ -82,13 +106,21 @@ class _TableParser(HTMLParser):
 
     def grid(self) -> list[list[str]]:
         grid: list[list[str | None]] = []
+        width = 0
         for r, row in enumerate(self.rows):
+            if (r + 1) * max(1, width) > MAX_TABLE_CELLS:
+                self.diagnostics.append("table expansion exceeds 10000 cells")
+                break
             while len(grid) <= r:
                 grid.append([])
             c = 0
             for text, rs, cs in row:
                 while c < len(grid[r]) and grid[r][c] is not None:
                     c += 1
+                if max(len(grid), r + rs) * max(width, c + cs) > MAX_TABLE_CELLS:
+                    self.diagnostics.append("table expansion exceeds 10000 cells")
+                    return TableGrid([[x or "" for x in line] for line in grid if line], self.diagnostics)
+                width = max(width, c + cs)
                 for dr in range(rs):
                     while len(grid) <= r + dr:
                         grid.append([])
@@ -99,7 +131,7 @@ class _TableParser(HTMLParser):
                         line[c + dc] = text
                 c += cs
         width = max((len(g) for g in grid), default=0)
-        return [[(x or "") for x in g] + [""] * (width - len(g)) for g in grid if g]
+        return TableGrid([[(x or "") for x in g] + [""] * (width - len(g)) for g in grid if g], self.diagnostics)
 
 
 def html_table_grid(html_text: str) -> list[list[str]]:
@@ -177,10 +209,13 @@ def norm_text(s: str) -> str:
 
 def norm_cell(s: str) -> str:
     s = norm_text(s)
+    s = re.sub(r"<(sup|sub)>\s*(.*?)\s*</\1>", lambda m: ("^{" if m[1] == "sup" else "_{") + m[2] + "}", s, flags=re.I)
     s = re.sub(r"<[^>]+>", "", s)
     if "$" in s or "\\" in s:
         return canonical(s.replace("$", ""))
-    return re.sub(r"\s+", "", s).lower()
+    # SI prefixes and separated digits carry scientific meaning. Normalize
+    # layout around tokens without collapsing different printed readings.
+    return " ".join(re.findall(r"[^\W\d_]+|\d+(?:\.\d+)?|[^\w\s]", s))
 
 
 def parse_markdown(md: str) -> dict:
@@ -372,7 +407,7 @@ def score(md: str, truth: dict) -> dict:
 
     body_low = body.lower()
     headings = [norm_text(s).lower() for s in truth["sections"]]
-    found_h = sum(1 for s in headings if any(s == h.lower() or s in h.lower() for h in ex["headings"]))
+    found_h = sum(1 for s in headings if any(re.search(r"(?<!\w)" + re.escape(s) + r"(?!\w)", h.lower()) for h in ex["headings"]))
     headings_score = found_h / len(headings) if headings else 1.0
 
     acc = truth.get("accented_words", [])
@@ -380,7 +415,9 @@ def score(md: str, truth: dict) -> dict:
     accents = acc_found / len(acc) if acc else 1.0
 
     furniture = [norm_text(f).lower() for f in truth.get("furniture", [])]
-    furniture_leaks = sum(1 for f in furniture if f and f in body_low)
+    visible = " ".join([body_low, *(h.lower() for h in ex["headings"]),
+                        *(norm_text(c).lower() for grid in ex["tables"] for row in grid for c in row)])
+    furniture_leaks = sum(1 for f in furniture if f and f in visible)
 
     return {
         "id": truth.get("id"),
@@ -396,6 +433,7 @@ def score(md: str, truth: dict) -> dict:
         "n_display_extracted": len(ex["display"]),
         "n_inline_extracted": len(ex["inline"]),
         "n_tables_extracted": len(ex["tables"]),
+        "table_diagnostics": [issue for grid in ex["tables"] for issue in getattr(grid, "diagnostics", ())],
     }
 
 

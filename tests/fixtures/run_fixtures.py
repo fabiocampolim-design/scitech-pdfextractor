@@ -185,11 +185,18 @@ def run(args, pdfs) -> int:
     log_dir = OUT / "logs" / unique_stamp()
     if not args.score_only:
         log_dir.mkdir(parents=True)
-    report = {"generated": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%MZ"),
-              "source": str(src_dir.relative_to(ROOT)), "versions": extractor_versions(),
-              "fixtures": {}, "fixtures_raw": {}}
+    previous = json.loads(REPORT.read_bytes()) if REPORT.is_file() else {}
+    legacy = {key: previous[key] for key in ("generated", "source", "versions") if key in previous}
+    current = dict(generated=dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%MZ"),
+                   source=str(src_dir.relative_to(ROOT)), versions=extractor_versions())
+    # The legacy summary describes the producer of archived readings. A rescore
+    # has its own runtime, and partial refreshes identify each changed producer.
+    report = {**(legacy if args.score_only or args.only else current),
+              "fixtures": {}, "fixtures_raw": {}, "provenance": dict(previous.get("provenance", {})),
+              "scoring": {**current, "fixtures": [pdf.stem for pdf in pdfs], "artifacts": {}}}
+    for stem in previous.get("fixtures", {}):
+        report["provenance"].setdefault(stem, dict(legacy))
     if args.only:
-        previous = json.loads(REPORT.read_bytes()) if REPORT.is_file() else {}
         for key in ("fixtures", "fixtures_raw"):
             report[key] = dict(previous.get(key, {}))
         report["updated_fixtures"] = [pdf.stem for pdf in pdfs]
@@ -206,14 +213,27 @@ def run(args, pdfs) -> int:
                 raw = artifacts[GOLDEN_RAW / (stem + ".md")].decode("utf-8")
                 changes.update(artifacts)
             else:
-                md = (directory / (stem + ".md")).read_text(encoding="utf-8")
+                md = (directory / (stem + ".md")).read_bytes().decode("utf-8")
                 raw_path = GOLDEN_RAW / (stem + ".md") if src_dir == GOLDEN else directory / (stem + ".raw.md")
-                raw = raw_path.read_text(encoding="utf-8") if raw_path.is_file() else None
+                raw = raw_path.read_bytes().decode("utf-8") if raw_path.is_file() else None
             rep = score(md, truth)
             report["fixtures"][stem] = rep
             report["fixtures_raw"].pop(stem, None)
             if raw is not None:
                 report["fixtures_raw"][stem] = score(raw, truth)
+            hashes = dict(markdown_sha256=hashlib.sha256(md.encode("utf-8")).hexdigest(),
+                          truth_sha256=hashlib.sha256((TRUTH / (stem + ".json")).read_bytes()).hexdigest())
+            if raw is not None:
+                hashes["raw_markdown_sha256"] = hashlib.sha256(raw.encode("utf-8")).hexdigest()
+            report["scoring"]["artifacts"][stem] = hashes
+            if not args.score_only:
+                record_bytes = (directory / "run.json").read_bytes()
+                record = json.loads(record_bytes)
+                report["provenance"][stem] = {
+                    **current, "run_id": record["run_id"], "sha256": record["sha256"],
+                    "engine": record["engine"], "record_sha256": hashlib.sha256(record_bytes).hexdigest(),
+                    "artifacts": hashes,
+                }
             print(f"{stem:22} " + " ".join(f"{rep[c]:>11}" for c in COLUMNS))
         except (OSError, ValueError, KeyError, TypeError) as exc:
             raise ValueError(f"{pdf.name}: {exc}") from exc

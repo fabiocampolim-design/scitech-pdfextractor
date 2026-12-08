@@ -39,8 +39,8 @@ class CleanupReviewTests(unittest.TestCase):
         protected = "Math $˜N$, code `˜N`, [plot](fig/˜N.png), and ˜5 samples.\n"
         source = r"Educa¸c˜ao in S˜ao Paulo with Pe˜na and \~n." + "\n" + protected
         cleaned, report = process(source)
-        self.assertEqual(cleaned, "Educação in São Paulo with Peña and ñ.\n" + protected)
-        self.assertEqual((report["accents"], report["pending_review"]), (5, 0))
+        self.assertEqual(cleaned, "Educação in São Paulo with Peña and \\~n.\n" + protected)
+        self.assertEqual((report["accents"], report["pending_review"]), (4, 1))
         self.assertEqual(process(source, accents=False)[0], source)
 
     def test_cleanup_preserves_targets_and_repairs_visible_link_and_image_labels(self):
@@ -92,13 +92,14 @@ class CleanupReviewTests(unittest.TestCase):
         source = "The function $f([a](x)) = 2 x$ occurs before the stray ](Mart´inez).\n"
         self.assertEqual(process(source)[0], source.replace("2 x", "2x").replace("Mart´inez", "Martínez"))
 
-    def test_explicitly_removed_link_header_leaves_no_url_in_the_body(self):
+    def test_matching_link_headers_require_occurrence_evidence_before_removal(self):
         header = "[Laboratory](Mart´inez)"
         md = header + "\nMain text.\n" + header + "\n"
         blocks = [{"text": header, "type": "header", "page_idx": page} for page in (0, 1)]
         cleaned, report = process(md, blocks)
-        self.assertEqual(cleaned, "Main text.\n")
-        self.assertEqual(report["furniture"], 2)
+        self.assertEqual(cleaned, md)
+        self.assertEqual(report["furniture"], 0)
+        self.assertEqual([p["line"] for p in report["suggestions"]], [1, 3])
 
     def test_author_and_running_headers_share_a_name(self):
         name = "WILLIAM SHOCKLEY"
@@ -109,7 +110,7 @@ class CleanupReviewTests(unittest.TestCase):
             if repeated:
                 md += name + "\nNext.\n" + name + "\nEnd.\n"
             out, _ = process(md, rows)
-            self.assertEqual(out.count(name), 1)
+            self.assertEqual(out.count(name), 3 if repeated else 1)
             self.assertTrue(out.startswith("# Title\n\n" + name))
 
     def test_a_page_number_cannot_erase_math_code_heading_or_other_numbers(self):
@@ -120,7 +121,7 @@ class CleanupReviewTests(unittest.TestCase):
         self.assertIn("$$\n42\n$$", out)
         self.assertIn("```\n42\n```", out)
         self.assertIn("100\n", out)
-        self.assertFalse(out.endswith("42\n"))
+        self.assertTrue(out.endswith("41\n\n42\n"))
 
     def test_units_text_commands_and_empty_arguments_stay_as_read(self):
         expressions = [r"5\,\text{m s}", r"\text{a {b c}} = q", r"\mbox{low field}",

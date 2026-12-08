@@ -24,7 +24,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(HERE, "USER_MANUAL.md")
-TITLE = "PDFEXTRACT - User Manual"
+TITLE = "SciTech PDF Extractor - User Manual"
 
 
 def md_to_html_minimal(text: str) -> str:
@@ -91,7 +91,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--outdir", default=HERE, help="where USER_MANUAL.html/.pdf are written")
     ap.add_argument("--no-pdf", action="store_true", help="HTML only")
-    ap.add_argument("--strict", action="store_true", help="exit 1 when pandoc or the PDF engine is missing")
+    ap.add_argument("--strict", action="store_true", help="exit 1 on missing tools, conversion failure or missing PDF glyphs")
     ap.add_argument("-v", "--verbose", action="store_true")
     return ap
 
@@ -105,7 +105,15 @@ def main(argv=None) -> int:
     print(f"pandoc: {pandoc or 'none'}")
 
     if pandoc:
-        subprocess.run([pandoc, "--from", "markdown-raw_tex", SRC,"-s", "--toc", "-o", html_out, "--metadata", f"title={TITLE}"], check=True)
+        try:
+            proc = subprocess.run([pandoc, "--from", "markdown-raw_tex", SRC,"-s", "--toc", "-o", html_out, "--metadata", f"title={TITLE}"],
+                                  capture_output=True, text=True, errors="replace", timeout=120)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            print(f"HTML failed: {exc}", file=sys.stderr)
+            return 1
+        if proc.returncode:
+            print("HTML failed: " + proc.stderr[-2000:], file=sys.stderr)
+            return 1
         print(f"wrote {html_out} (pandoc)")
     else:
         if args.strict:
@@ -128,8 +136,12 @@ def main(argv=None) -> int:
     candidates = ["DejaVuSerif.ttf", "DejaVu Serif", None]
     proc = None
     for font in candidates:
-        cmd = base + (["-V", f"mainfont={font}"] if font else [])
-        proc = subprocess.run(cmd, capture_output=True, text=True, errors="replace")
+        cmd = base + (["-V", f"mainfont={font}", "-V", "monofont=DejaVu Sans Mono"] if font else [])
+        try:
+            proc = subprocess.run(cmd, capture_output=True, text=True, errors="replace", timeout=120)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            print(f"PDF failed: {exc}", file=sys.stderr)
+            return 1
         if proc.returncode == 0 and "Missing character" not in proc.stderr:
             print(f"wrote {pdf_out} ({engine}, font {font or 'default'})")
             return 0
@@ -137,7 +149,7 @@ def main(argv=None) -> int:
             print(f"  font {font!r}: rc={proc.returncode}, missing glyphs={'Missing character' in proc.stderr}")
     if proc is not None and proc.returncode == 0:
         print(f"wrote {pdf_out} ({engine}) - some glyphs missing, install DejaVu Serif")
-        return 0
+        return 1 if args.strict else 0
     print("PDF failed:", (proc.stderr if proc else "")[-400:])
     return 1 if args.strict else 0
 

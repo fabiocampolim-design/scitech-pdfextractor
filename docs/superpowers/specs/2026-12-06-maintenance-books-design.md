@@ -1,5 +1,8 @@
 # Maintenance, book extraction and archived regression evidence
 
+Historical specification. Naming was subsequently resolved as SciTech PDF
+Extractor. Current behavior and review corrections supersede dated planning notes.
+
 The operator authorized R12–R17, then resumable page ranges, then archive proposals A2–A4 on 6 December 2026. Implement that order. Existing successful extraction and saved reviews must keep working. Linux is the supported platform. The public name remains parked.
 
 ## Review fixes

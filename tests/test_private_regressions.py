@@ -52,6 +52,7 @@ class PrivateRegressionTests(unittest.TestCase):
             dict(page=1, contains=["Bruno Costa", "Cora Singh"], verdict="missing"),
             dict(page=1, contains=["Ada Moreno"], verdict="ok"),
         ])
+        case["bbox"] = [50, 50, 900, 250]
         items = [dict(kind="para", text="Ada Moreno and Iris Kim. Dara Patel and Elias Wolf.",
                       locations=[dict(page=1, bbox=[70, 90, 800, 200])]),
                  dict(kind="para", text="Bruno Costa and Cora Singh",
@@ -61,6 +62,19 @@ class PrivateRegressionTests(unittest.TestCase):
         report = check_manifest(self.manifest)
         self.assertTrue(report["ok"], report)
         self.assertEqual([label["observed"] for label in report["cases"][0]["labels"]], ["missing", "ok"])
+
+    def test_ok_line_label_requires_a_unique_source_line_inside_crop(self):
+        for contains, box in ((["Absent source words"], [50, 50, 900, 250]),
+                              (["Ada Moreno"], [800, 800, 900, 900]),
+                              (["Bruno Costa"], [50, 50, 900, 900])):
+            with self.subTest(contains=contains, box=box):
+                case = self.case("line", "source_lines", labels=[dict(contains=contains, verdict="ok")])
+                case["bbox"] = box
+                case["files"]["items"] = self.file("items.json", "[]")
+                self.write([case])
+                report = check_manifest(self.manifest)
+                self.assertFalse(report["ok"], report)
+                self.assertIn("unique source line", " ".join(report["cases"][0]["errors"]))
 
     def test_table_and_formula_known_errors_are_reported_as_expected_errors(self):
         table = self.case("table", "table_cells", "| A | B |\n|---|---|\n|one| -2|\n", [

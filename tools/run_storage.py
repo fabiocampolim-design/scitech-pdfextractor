@@ -89,7 +89,7 @@ def publish_links(out: Path, run: DraftRun, *, keep_raw: bool, raw_primary: bool
             target = ambiguous
 
         aliases = {}
-        for suffix in (".md", ".raw.md", ".raw.blocks.json", ".cleanup.json", ".blocks.json", "_assets", ".alt", ".compare.md", ".compare.json"):
+        for suffix in (".md", ".assembled.md", ".raw.md", ".raw.blocks.json", ".cleanup.json", ".blocks.json", "_assets", ".alt", ".compare.md", ".compare.json"):
             alias = out / (stem + suffix)
             link = pointer.relative_to(out) / alias.name
             if os.path.lexists(alias) and not (alias.is_symlink() and alias.readlink() == link):

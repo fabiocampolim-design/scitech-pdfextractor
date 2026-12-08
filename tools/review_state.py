@@ -407,6 +407,20 @@ class Review:
                     raise ValueError(f"This review already uses {state['engine']} as its reference.")
             changed = not resuming or pending
             if resuming:
+                for item in self.saved_items(state):
+                    if item.get("retry_status") != RETRY_PENDING:
+                        continue
+                    owner = item.get("retry_owner")
+                    try:
+                        if type(owner) is not int or owner <= 0:
+                            raise ProcessLookupError
+                        os.kill(owner, 0)
+                    except ProcessLookupError:
+                        item["retry_status"] = "The previous retry was interrupted. Request another reading."
+                        item.pop("retry_batch", None)
+                        changed = True
+                    except PermissionError:
+                        pass
                 changed |= self.correct_legacy_sources(state, rec)
                 changed |= self.refresh_crop_checks(state)
             if validation:
@@ -910,6 +924,11 @@ class Review:
                     other_sec, other = adjacent_item(sections, item, 1)
                     if other["id"] != req.get("other"):
                         raise ValueError("Select the next item in reading order.")
+                    pending = (item.get("needs_decision") or other.get("needs_decision") or
+                               item.get("optional") and not item.get("resolved") or
+                               other.get("optional") and not other.get("resolved"))
+                    inclusion_changed = item.get("included", True) != other.get("included", True)
+                    reasons = list(dict.fromkeys(filter(None, (item.get("reason"), other.get("reason")))))
                     events(item, "merge", original=item["text"], other=copy.deepcopy(other))
                     sources = [candidate_sources(item), candidate_sources(other)]
                     alternatives = merge_number_choices(item, other)
@@ -929,7 +948,11 @@ class Review:
                     item["description"] = "\n\n".join(
                         filter(None, (item["description"], other["description"]))
                     )
-                    item["needs_decision"] = False
+                    item["included"] = item.get("included", True) or other.get("included", True)
+                    item["needs_decision"] = bool(pending or inclusion_changed)
+                    if item["needs_decision"]:
+                        item["resolved"] = False
+                        item["reason"] = "\n\n".join(reasons) or "Choose whether to keep this joined reading."
                     invalidate(item)
                     other_sec["items"].remove(other)
                     other_sec["status"] = "pending"
@@ -1141,8 +1164,12 @@ class Review:
             name = ("reviewed" if reviewed else "draft") + ".md"
             assets = set()
             if reviewed or zip_assets:
-                refs = review_figures.definitions([document])
-                for image in review_figures.images(document, refs):
+                refs = review_figures.review_definitions(st)
+                inventory = (image for section in st["sections"] for item in section["items"]
+                             if item.get("included", True)
+                             for field in ("text", "description")
+                             for image in review_figures.images(item[field], refs))
+                for image in inventory:
                     filenames = review_figures.packaged(image, self.assets)
                     if filenames:
                         assets.update(filenames)
@@ -1193,6 +1220,7 @@ class Review:
                     needs_decision=True,
                     reason=reason,
                     retry_batch=batch,
+                    retry_owner=os.getpid(),
                     retry_status=RETRY_PENDING,
                 )
                 events(item, "flag", reason=reason, revision=st["revision"], force_ocr=force_ocr)
@@ -1205,7 +1233,7 @@ class Review:
             source_signature = [i["id"] for i in section["items"]]
         try:
             results = [self.next_reading(jobs[0], batch, **options)] if wanted else self.section_readings(jobs, batch, **options)
-        except (OSError, RuntimeError, ValueError) as exc:
+        except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
             results = [(None, None, "Retry failed: " + str(exc), None) for _ in jobs]
         with self.lock():
             st = self.read()
@@ -1325,7 +1353,10 @@ class Review:
         boxes = item["locations"]
         with pymupdf.open(self.pdf) as doc:
             page_ids = [loc["page"] for loc in boxes] or [item["anchor_page"]]
-            scan = not any(doc[n - 1].get_text().strip() for n in page_ids)
+            # Rotated region inputs are rasterized. Native text elsewhere on
+            # their source page cannot make that derived input suitable for Quick.
+            rasterized = any(doc[n - 1].rotation for n in page_ids) if boxes else False
+            scan = rasterized or not any(doc[n - 1].get_text().strip() for n in page_ids)
         order = choose_order(item["kind"], scan or force_ocr, self.registry, force_ocr=force_ocr)
         for key in order:
             if not force_ocr and key not in used and key in item["alternatives"]:
@@ -1380,20 +1411,20 @@ class Review:
         result = run_engine(self.registry.get(key), cut, folder / "output", self.registry, timeout=900)
         artifact = str(folder.relative_to(self.work))
         package = {"quick": "pymupdf4llm", "marker": "marker-pdf"}.get(key, key)
-        version = subprocess.run(
-            [
-                str(self.registry.env_python(engine.env)),
-                "-c",
-                "import importlib.metadata as m,sys; print(m.version(sys.argv[1]))",
-                package,
-            ],
-            capture_output=True,
-            text=True,
-            timeout=10,
-        )
+        package_version, version_error = None, None
+        try:
+            version = subprocess.run(
+                [str(self.registry.env_python(engine.env)), "-c",
+                 "import importlib.metadata as m,sys; print(m.version(sys.argv[1]))", package],
+                capture_output=True, text=True, timeout=10,
+            )
+            package_version = version.stdout.strip() if version.returncode == 0 else None
+        except (OSError, subprocess.SubprocessError) as exc:
+            version_error = str(exc)
         attempt = dict(
             engine=key,
-            package_version=version.stdout.strip() if version.returncode == 0 else None,
+            package_version=package_version,
+            package_version_error=version_error,
             input_scope="source pages" if page_table else "selected regions",
             source_sha256=fingerprint(cut),
             original_pdf_sha256=source_hash,

@@ -8,9 +8,11 @@ commands, so no extractor is needed."""
 import contextlib
 import io
 import json
+import shlex
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -48,13 +50,138 @@ gpu_gb = 0
 
 class EnginesFlagTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = Path(tempfile.mkdtemp(prefix="pdfx_xe_"))
+        temporary = tempfile.TemporaryDirectory(prefix="pdfx_xe_")
+        self.addCleanup(temporary.cleanup)
+        self.tmp = Path(temporary.name)
         self.reg = self.tmp / "engines.toml"
         py = repr(sys.executable).replace("'", '"')
         self.reg.write_text(FAKE.replace("{tmp}", self.tmp.as_posix()).replace("{py}", py), encoding="utf-8")
         self.pdf = self.tmp / "paper.pdf"
         self.pdf.write_bytes(b"%PDF-1.4 fake")
         self.out = self.tmp / "out"
+
+    def test_bad_later_markdown_preserves_successful_primary_and_attempt_metadata(self):
+        text = self.reg.read_text()
+        split = text.index('key = "beta"')
+        beta = text[split:].replace(".write_text(", ".write_bytes(", 1)
+        start, end = beta.index(".write_bytes(") + len(".write_bytes("), beta.index(", encoding='utf-8')")
+        beta = beta[:start] + "bytes([255])" + beta[end:].replace(", encoding='utf-8')", ")", 1)
+        self.reg.write_text(text[:split] + beta)
+        result = extract.main([str(self.pdf), "--out", str(self.out), "--registry", str(self.reg),
+                               "--engines", "all", "--quiet"])
+        self.assertEqual(result, 0)
+        record_path, = self.out.glob("documents/*/runs/*/run.json")
+        record = json.loads(record_path.read_text())
+        self.assertEqual(record["status"], "succeeded")
+        self.assertEqual(record["engine"], "alpha")
+        self.assertEqual([item["ok"] for item in record["engines"]], [True, False])
+        self.assertIn("0.2 eV", (record_path.parent / record["markdown"]).read_text())
+
+    def test_malformed_reference_sidecar_does_not_discard_readable_engines(self):
+        text = self.reg.read_text()
+        split = text.index('[[engines]]', text.index('key = "alpha"'))
+        first = text[:split].replace("import sys,pathlib; ", "import sys,pathlib; pathlib.Path(sys.argv[1]).with_suffix('.blocks.json').write_text('invalid json'); ", 1)
+        self.reg.write_text(first + 'sidecar = "{out}/{stem}.blocks.json"\n' + text[split:])
+        result = extract.main([str(self.pdf), "--out", str(self.out), "--registry", str(self.reg),
+                               "--engines", "all", "--quiet"])
+        self.assertEqual(result, 0)
+        record_path, = self.out.glob("documents/*/runs/*/run.json")
+        record = json.loads(record_path.read_text())
+        self.assertEqual(record["engine"], "alpha")
+        self.assertEqual([item["ok"] for item in record["engines"]], [True, True])
+        self.assertIn("sidecar unavailable", record["note"])
+        self.assertFalse((record_path.parent / "paper.blocks.json").exists())
+
+    def test_interrupted_later_engine_keeps_successful_attempt_metadata(self):
+        from engines import run_engine
+        def interrupted(engine, *args, **kwargs):
+            if engine.key == "beta":
+                raise KeyboardInterrupt
+            return run_engine(engine, *args, **kwargs)
+        with patch("engines.run_engine", side_effect=interrupted), self.assertRaises(KeyboardInterrupt):
+            extract.main([str(self.pdf), "--out", str(self.out), "--registry", str(self.reg),
+                          "--engines", "all", "--quiet"])
+        record_path, = self.out.glob("documents/*/runs/*/run.json")
+        record = json.loads(record_path.read_text())
+        self.assertEqual(record["status"], "interrupted")
+        self.assertEqual(len(record["engines"]), 1)
+        attempt, = record["engines"]
+        self.assertTrue(attempt["ok"])
+        self.assertTrue((record_path.parent / attempt["markdown"]).is_file())
+
+    def test_comparison_failure_retains_the_successful_readings(self):
+        with patch("compare.compare", side_effect=ValueError("invalid diagnostic input")):
+            result = extract.main([str(self.pdf), "--out", str(self.out), "--registry", str(self.reg),
+                                   "--engines", "all", "--quiet"])
+        self.assertEqual(result, 0)
+        record_path, = self.out.glob("documents/*/runs/*/run.json")
+        record = json.loads(record_path.read_text())
+        self.assertEqual(record["engine"], "alpha")
+        self.assertEqual(len(record["engines"]), 2)
+        self.assertIn("comparison", record["note"].lower())
+        self.assertTrue((record_path.parent / record["markdown"]).is_file())
+
+    def test_only_the_reference_engines_sidecar_can_locate_comparison_spots(self):
+        import tomllib
+        data = tomllib.loads(self.reg.read_text())
+        first, second = data["engines"]
+        command = second["command"]
+        code = "import pathlib,sys; pathlib.Path(sys.argv[1]).with_suffix('.blocks.json').write_text(" + repr(json.dumps([dict(type="text", page_idx=6, bbox=[1,2,3,4], text="where")])) + "); "
+        command[2] = code + command[2]
+        text = '[python]\n"fake-env" = ' + json.dumps(sys.executable) + '\n'
+        for key, engine in (("mineru", first), ("beta", second)):
+            text += '\n[[engines]]\nkey = ' + json.dumps(key) + '\nenv = "fake-env"\ndefault = ' + str(key == "mineru").lower() + '\ncommand = ' + json.dumps(engine["command"]) + '\noutput = "{out}/{stem}.md"\n'
+            if key == "beta":
+                text += 'sidecar = "{out}/{stem}.blocks.json"\n'
+        self.reg.write_text(text)
+        result = extract.main([str(self.pdf), "--out", str(self.out), "--registry", str(self.reg),
+                               "--engines", "all", "--quiet"])
+        self.assertEqual(result, 0)
+        report = json.loads((self.out / "paper.compare.json").read_text())
+        self.assertFalse(any(spot.get("page") is not None or spot.get("bbox") is not None for spot in report["spots"]))
+
+    def test_registered_timeout_is_bounded_and_invalid_limits_write_nothing(self):
+        text = self.reg.read_text().replace("import sys,pathlib; ", "import time,sys,pathlib; time.sleep(1); ")
+        self.reg.write_text(text)
+        rc = extract.main([str(self.pdf), "--out", str(self.out), "--registry", str(self.reg),
+                           "--engines", "alpha", "--timeout", "0.05", "--quiet"])
+        self.assertEqual(rc, 2)
+        record_path, = self.out.glob("documents/*/runs/*/run.json")
+        self.assertIn("timeout", json.loads(record_path.read_text())["engines"][0]["note"])
+        for value in ("0", "-1", "nan", "inf"):
+            out = self.tmp / ("invalid-" + value)
+            with self.subTest(value=value):
+                self.assertEqual(extract.main([str(self.pdf), "--out", str(out), "--timeout", value]), 1)
+                self.assertFalse(out.exists())
+
+    def test_negative_retries_are_rejected_before_writes(self):
+        self.assertEqual(extract.main([str(self.pdf), "--out", str(self.out), "--retries", "-1"]), 1)
+        self.assertFalse(self.out.exists())
+
+    def test_book_registry_reports_all_incompatible_direct_options(self):
+        errors = io.StringIO()
+        with contextlib.redirect_stderr(errors):
+            rc = extract.main([str(self.pdf), "--out", str(self.out), "--registry", str(self.reg),
+                               "--engines", "alpha", "--pages", "1-1", "--raw", "--lang", "en", "--retries", "0"])
+        self.assertEqual(rc, 1)
+        for flag in ("--raw", "--lang", "--retries"):
+            self.assertIn(flag, errors.getvalue())
+        self.assertFalse(self.out.exists())
+
+    def test_audit_records_effective_api_arguments_and_identifies_launcher_and_runtime(self):
+        arguments = [str(self.pdf), "--out", str(self.out), "--registry", str(self.reg),
+                     "--engines", "alpha", "--quiet"]
+        self.assertEqual(extract.main(arguments), 0)
+        log, = (self.out / "logs").glob("extract-*.log")
+        lines = log.read_text().splitlines()
+        command = next(line.removeprefix("command: ") for line in lines if line.startswith("command: "))
+        self.assertEqual(shlex.split(command)[2:], arguments)
+        self.assertTrue(any(line.startswith("launcher environment: ") for line in lines))
+        runtime = next(json.loads(line.removeprefix("registered environment: ")) for line in lines
+                       if line.startswith("registered environment: "))
+        self.assertEqual(runtime["engine"], "alpha")
+        self.assertIn("python", runtime)
+        self.assertIn("packages", runtime)
 
     def test_flag_exists_with_default_zero(self):
         args = extract.build_parser().parse_args(["x.pdf"])

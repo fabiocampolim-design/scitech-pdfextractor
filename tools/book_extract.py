@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import copy
-from dataclasses import asdict
 import hashlib
 import html
 import json
@@ -19,7 +18,8 @@ import tempfile
 import time
 from urllib.parse import quote, unquote, urlsplit, urlunsplit
 
-from engines import RunResult, _engine_environment, _values, render_template, run_engine
+from engines import (DEFAULT_TIMEOUT, RunResult, _engine_environment, _values, effective_configuration,
+                     engine_definition, has_markdown_content, render_template, run_engine)
 from review_figures import definitions, images
 from postprocess import HTML_ATTRIBUTE
 
@@ -78,7 +78,7 @@ def configuration_files(values):
                 files[str(path)] = digest_file(path)
         except (OSError, ValueError):
             # Keep an unreadable configuration distinct from a verified file.
-            files[str(path)] = None
+            files["unreadable:" + hashlib.sha256(str(path).encode()).hexdigest()] = None
     return files
 
 
@@ -115,29 +115,25 @@ def digest_file(path):
 
 
 def config_for(args, engine, reg, multi, direct_binary=None):
-    settings = {"schema": SCHEMA, "keep_raw": args.keep_raw}
+    settings = {"schema": SCHEMA}
     if multi:
-        settings.update(mode="registry", engine=asdict(engine), paths=reg.paths,
+        settings.update(mode="registry", engine=engine_definition(engine), paths=reg.paths,
                         interpreter=str(reg.env_python(engine.env)))
         interpreter = reg.env_python(engine.env)
         environment = _engine_environment(engine, _values(engine, reg))
         settings["command_sources"] = command_sources(engine, reg)
-        configured = [*_values(engine, reg).values(),
-                      *(environment[key] for key in engine.environment)]
+        configured = [*_values(engine, reg).values()]
     else:
         settings.update(mode="direct", **{name: getattr(args, name) for name in
                         ("quick", "lang", "retries", "fallback", "no_blocks")},
                         interpreter=sys.executable, binary=direct_binary)
         interpreter = Path(sys.executable)
-        environment = None
-        names = ("MINERU_MODEL_SOURCE", "MINERU_TOOLS_CONFIG_JSON", "MINERU_DEVICE_MODE",
-                 "MINERU_INTRA_OP_NUM_THREADS", "MINERU_INTER_OP_NUM_THREADS",
-                 "MINERU_PDF_RENDER_THREADS", "CUDA_VISIBLE_DEVICES")
-        settings["environment"] = {key: os.environ.get(key) for key in names}
-        configured = list(settings["environment"].values())
+        environment = dict(os.environ)
+        configured = []
     settings["interpreter_sha256"] = digest_file(interpreter) if interpreter.is_file() else None
     settings["runtime"] = runtime_identity(interpreter, environment)
-    settings["configuration_files"] = configuration_files(configured)
+    settings.update(effective_configuration(environment, configured,
+                                            engine.environment if multi else ()))
     settings["extraction_sources"] = extraction_sources()
     # Changing a direct executable at the same path must not reuse old output.
     if direct_binary:
@@ -248,7 +244,7 @@ def verify_checkpoint(folder, source_hash, pages, config_hash):
         raise ValueError("Part artifacts changed or are incomplete")
     md = contained_file(folder, record.get("markdown"))
     text = md.read_text(encoding="utf-8")
-    if not text.strip():
+    if not has_markdown_content(text):
         raise ValueError("Empty part Markdown")
     for image in images(text, definitions([text])):
         for url in (image.url, *image.other_sources):
@@ -257,7 +253,7 @@ def verify_checkpoint(folder, source_hash, pages, config_hash):
     return record
 
 
-def reuse_part(history, destination, source_hash, pages, config_hash):
+def reuse_part(history, destination, source_hash, pages, config_hash, expected_engine=None):
     pattern = f"*/parts/{destination.parent.name}/{destination.name}/part.json"
     for manifest in sorted(history.glob(pattern), reverse=True):
         source = manifest.parent
@@ -271,7 +267,11 @@ def reuse_part(history, destination, source_hash, pages, config_hash):
                 current = current.parent
             if not source.resolve().is_relative_to(history.resolve()):
                 raise ValueError("Part cache directory escapes its document history")
-            verify_checkpoint(source, source_hash, pages, config_hash)
+            checked = verify_checkpoint(source, source_hash, pages, config_hash)
+            if expected_engine is not None and checked["engine"] != expected_engine:
+                # A transient primary failure must remain retryable even when
+                # that attempt retained a valid fallback reading.
+                continue
             with tempfile.TemporaryDirectory(prefix=".reuse-", dir=destination.parent) as tmp:
                 staged = Path(tmp) / "engine"
                 shutil.copytree(source, staged, symlinks=True)
@@ -421,7 +421,8 @@ def extract_book(run, args, selection, reg, multi, direct_runner, direct_binary=
         pdf = part_dir / "part.pdf"
         for slot, engine, settings, config_hash in configured:
             folder = part_dir / slot
-            saved = reuse_part(history, folder, run.metadata["sha256"], pages, config_hash) if (
+            saved = reuse_part(history, folder, run.metadata["sha256"], pages, config_hash,
+                               engine.key if multi else ("quick" if args.quick else "mineru")) if (
                 args.resume and settings["runtime"] is not None and
                 all(value is not None for value in settings["configuration_files"].values())) else None
             elapsed, note = 0.0, "verified part reuse" if saved else ""
@@ -432,13 +433,14 @@ def extract_book(run, args, selection, reg, multi, direct_runner, direct_binary=
                         excerpt.save(pdf)
                 folder.mkdir()
                 if multi:
-                    result = run_engine(engine, pdf, folder, reg)
+                    result = run_engine(engine, pdf, folder, reg, timeout=getattr(args, "timeout", DEFAULT_TIMEOUT))
                 else:
                     t0 = time.monotonic()
                     direct = direct_runner(pdf, folder, quick=args.quick, lang=args.lang,
                                            retries=args.retries, fallback=args.fallback,
                                            keep_blocks=not args.no_blocks, raw=False,
-                                           mineru_binary=direct_binary)
+                                           mineru_binary=direct_binary,
+                                           timeout=getattr(args, "timeout", DEFAULT_TIMEOUT))
                     sidecar = folder / "part.blocks.json"
                     result = RunResult(direct.mode, direct.ok, time.monotonic() - t0,
                                        folder / "part.md" if direct.ok else None, direct.note,
@@ -475,12 +477,19 @@ def extract_book(run, args, selection, reg, multi, direct_runner, direct_binary=
         assemble(run, key, book["parts"], destination)
         mds[key] = destination.read_text(encoding="utf-8")
         next(r for r in records if r.engine == key).md_path = destination
+    note = f"{len(ranges)} page parts; complete engines: {', '.join(complete)}"
     if len(complete) > 1:
         from compare import compare, render_report
 
         skip = {e.key: {"display"} for e in selection if not e.formulas}
-        report = compare(mds, primary, primary_blocks if primary == "mineru" else None, skip)
-        (run.directory / (run.pdf.stem + ".compare.md")).write_text(render_report(report, run.pdf.stem), encoding="utf-8")
-        (run.directory / (run.pdf.stem + ".compare.json")).write_text(
-            json.dumps(report.as_dict(), indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
-    return primary, records, f"{len(ranges)} page parts; complete engines: {', '.join(complete)}"
+        try:
+            report = compare(mds, primary, primary_blocks if primary == "mineru" else None, skip)
+            rendered = render_report(report, run.pdf.stem)
+            serialized = json.dumps(report.as_dict(), indent=1, ensure_ascii=False) + "\n"
+            (run.directory / (run.pdf.stem + ".compare.md")).write_text(rendered, encoding="utf-8")
+            (run.directory / (run.pdf.stem + ".compare.json")).write_text(serialized, encoding="utf-8")
+        except Exception as exc:
+            note += f"; comparison unavailable: {exc}"
+            for suffix in (".compare.md", ".compare.json"):
+                (run.directory / (run.pdf.stem + suffix)).unlink(missing_ok=True)
+    return primary, records, note

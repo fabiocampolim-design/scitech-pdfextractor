@@ -42,7 +42,7 @@ def load_local(path: Path) -> dict:
     if not path.exists():
         raise FileNotFoundError(f"{path} not found: copy bench/local.toml.example and edit it")
     d = tomllib.loads(path.read_text(encoding="utf-8"))
-    return {"inputs": Path(d["inputs"]), "outputs": Path(d["outputs"])}
+    return {"inputs": Path(d["inputs"]).expanduser(), "outputs": Path(d["outputs"]).expanduser()}
 
 
 @contextmanager
@@ -142,7 +142,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--force", action="store_true", help="run engines again even when a successful reading exists")
     ap.add_argument("--local", type=Path, default=HERE / "local.toml", help="local paths file")
     ap.add_argument("--registry", type=Path, help="override the configured engine registry")
-    ap.add_argument("--report", type=Path, default=HERE / "report.json", help="where the numbers-only report goes")
+    ap.add_argument("--report", type=Path, help="optional additional report copy (default: <outputs>/report.json)")
     return ap
 
 
@@ -231,9 +231,10 @@ def run_benchmark(args, local, reg, docs, engines) -> int:
             entry["compare"] = None
             print(f"{d['id']}: {len(mds)} engine output(s), nothing to compare")
         report["documents"][d["id"]] = entry
-    write_json(args.report, report)
+    if args.report:
+        write_json(args.report, report)
     write_json(outputs / "report.json", report)
-    print(f"report -> {args.report}")
+    print(f"report -> {args.report or outputs / 'report.json'}")
     return 2 if failed else 0
 
 

@@ -193,9 +193,7 @@ def _spot_html(s: dict, engines: list, pdf: Path, with_crop: bool) -> str:
 
 def render_combined(entries: list[tuple[dict, dict, dict, Path]], report: dict | None) -> str:
     """entries: (manifest doc, comparison json, engine records, pdf path)."""
-    fonts = ("<link rel=\"stylesheet\" href=\"https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600"
-             "&family=IBM+Plex+Sans+Condensed:wght@600&family=Source+Sans+3:wght@400;600&display=swap\">")
-    out = ["<title>Difficult Set Review</title>", fonts, f"<style>{COMBINED_CSS}</style>",
+    out = ["<title>Difficult Set Review</title>", f"<style>{COMBINED_CSS}</style>",
            "<header><h1>Difficult set: where the engines agree, falter and disagree</h1>",
            "<div class=sub>Compare each engine’s reading with the source crop. Each document lists its reference "
            "engine and shows critical differences first.</div></header><div class=layout><nav>"]

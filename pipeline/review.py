@@ -29,6 +29,7 @@ def make_server(review, port):
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header("Cross-Origin-Resource-Policy", "same-origin")
             self.send_header(
                 "Content-Security-Policy",
                 "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
@@ -46,7 +47,8 @@ def make_server(review, port):
         def local(self):
             host = self.headers.get("Host", "")
             hosts = {f"{h}:{self.server.server_port}" for h in ("127.0.0.1", "localhost")}
-            return host in hosts and self.headers.get("Origin", "http://" + host) == "http://" + host
+            return (host in hosts and self.headers.get("Origin", "http://" + host) == "http://" + host
+                    and self.headers.get("Sec-Fetch-Site") != "cross-site")
 
         def do_GET(self):
             if not self.local():

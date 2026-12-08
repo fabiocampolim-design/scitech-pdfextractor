@@ -21,6 +21,7 @@ import datetime as dt
 import json
 import os
 import sys
+import tempfile
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -37,6 +38,35 @@ API = "https://api.github.com"
 CAP = 15   # items per bucket in a report
 
 
+def objects(value, label):
+    if not isinstance(value, list) or any(not isinstance(item, dict) for item in value):
+        raise ValueError(f"Invalid {label}: expected a list of objects")
+    return value
+
+
+def validate_state(state):
+    if (not isinstance(state, dict) or not isinstance(state.get("head"), dict)
+            or not isinstance(state.get("pypi"), dict)):
+        raise ValueError("Invalid saved state: expected head and pypi objects")
+    for name, keys in (("releases", ("tag",)), ("issues", ("number", "updated"))):
+        for item in objects(state.get(name), "saved " + name):
+            if any(key not in item or not isinstance(item[key], (str, int)) for key in keys):
+                raise ValueError("Invalid saved " + name + " fields")
+    if not isinstance(state["head"].get("sha"), str):
+        raise ValueError("Invalid saved head")
+
+
+def atomic_text(path, text):
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent,
+                                     prefix="." + path.name, delete=False) as stream:
+        temporary = Path(stream.name)
+        stream.write(text)
+    try:
+        temporary.replace(path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
 def _get(url: str) -> object:
     req = urllib.request.Request(url, headers={"Accept": "application/vnd.github+json",
                                                "User-Agent": "pdfextract-watch/" + VERSION})
@@ -48,9 +78,13 @@ def _get(url: str) -> object:
 
 
 def fetch(get=_get) -> dict:
-    releases = get(f"{API}/repos/{REPO}/releases?per_page=20")
-    issues = get(f"{API}/repos/{REPO}/issues?state=all&sort=updated&per_page=50")
+    releases = objects(get(f"{API}/repos/{REPO}/releases?per_page=20"), "releases response")
+    issues = objects(get(f"{API}/repos/{REPO}/issues?state=all&sort=updated&per_page=50"), "issues response")
     head = get(f"{API}/repos/{REPO}/commits/master")
+    if (not isinstance(head, dict) or not isinstance(head.get("sha"), str)
+            or not isinstance(head.get("commit"), dict)
+            or not isinstance(head["commit"].get("committer"), dict)):
+        raise ValueError("Invalid commit response")
     state = {
         "fetched": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%MZ"),
         "head": {"sha": head.get("sha", "")[:12], "date": head.get("commit", {}).get("committer", {}).get("date", "")},
@@ -63,6 +97,8 @@ def fetch(get=_get) -> dict:
     }
     for pkg in PYPI:
         info = get(f"https://pypi.org/pypi/{pkg}/json")
+        if not isinstance(info, dict) or not isinstance(info.get("info"), dict) or not isinstance(info["info"].get("version"), str):
+            raise ValueError(f"Invalid PyPI response for {pkg}")
         state["pypi"][pkg] = info.get("info", {}).get("version")
     return state
 
@@ -128,19 +164,25 @@ def main(argv=None, get=_get) -> int:
     state_path = args.state_dir / "state.json"
     try:
         cur = fetch(get)
+        validate_state(cur)
+        prev = json.loads(state_path.read_text(encoding="utf-8")) if state_path.exists() else None
+        if prev is not None:
+            validate_state(prev)
     except (urllib.error.URLError, OSError, ValueError) as e:
         log.write_text(f"{now.isoformat()} FAILED: {e}\n", encoding="utf-8")
         if not args.quiet:
-            print(f"upstream unreachable: {e}", file=sys.stderr)
+            print(f"upstream watch failed: {e}", file=sys.stderr)
         return 1
-    prev = json.loads(state_path.read_text(encoding="utf-8")) if state_path.exists() else None
     if args.weekly:
         d = diff(prev, cur)
         report = args.outdir / f"{week}.md"
-        report.write_text(render(cur, d, week), encoding="utf-8", newline="\n")
+        changed = d["first"] or d["head_moved"] or d["new_releases"] or d["changed_issues"] or d["pypi"]
+        if changed or not report.exists():
+            previous = report.read_text(encoding="utf-8") + "\n---\n\n" if report.exists() else ""
+            atomic_text(report, previous + render(cur, d, week))
         if not args.quiet:
             print(f"wrote {report} ({len(d['new_releases'])} new releases, {len(d['changed_issues'])} issues updated)")
-    state_path.write_text(json.dumps(cur, indent=1), encoding="utf-8")
+    atomic_text(state_path, json.dumps(cur, indent=1) + "\n")
     log.write_text(f"{now.isoformat()} ok weekly={args.weekly} snapshot={args.snapshot} head={cur['head']['sha']}\n",
                    encoding="utf-8")
     return 0

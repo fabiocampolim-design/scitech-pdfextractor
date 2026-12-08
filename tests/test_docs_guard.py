@@ -2,11 +2,13 @@
 # Copyright 2026 PDFEXTRACTOR contributors
 """Playbook rule 15: the suite guards the docs.
 
-Fails when a command-line flag of any script is missing from AGENTS.md or
-docs/USER_MANUAL.md, when the README contradicts the selftest's honesty rule,
+Checks the public CLI inventory in its own AGENTS.md entry and manual section,
+plus the README's selftest pointer,
 or when the SKILL.md copy claims a device the code cannot know.
 """
 import os
+import re
+import subprocess
 import sys
 import unittest
 
@@ -30,25 +32,47 @@ def _flags(parser):
 
 
 class FlagsDocumented(unittest.TestCase):
-    MODULES = ["extract", "postprocess", "build_manual", "watch_upstream", "engines", "compare", "private_regressions"]
+    COMMANDS = [
+        ("pipeline/extract.py", "## 3. Extracting", ()),
+        ("pipeline/review.py", "### Whole-paper review", ()),
+        ("tools/postprocess.py", "## 4. Post-processing", ()),
+        ("tools/engines.py", "### 5.3 The engine registry", ()),
+        ("tools/marker_service.py", "### 5.3 The engine registry", ()),
+        ("tools/compare.py", "### 5.3 The engine registry", ()),
+        ("tools/score.py", "### 5.1 The fixture suite", ()),
+        ("tools/roundtrip.py", "### 5.2 Round trips", ("elements",)),
+        ("tools/roundtrip.py", "### 5.2 Round trips", ("document",)),
+        ("tools/private_regressions.py", "### Private crop regressions", ()),
+        ("docs/build_manual.py", "### 5.5 The manual itself", ()),
+        ("scripts/watch_upstream.py", "### 5.6 Upstream watch", ()),
+        ("tests/fixtures/build_fixtures.py", "### 5.1 The fixture suite", ()),
+        ("tests/fixtures/run_fixtures.py", "### 5.1 The fixture suite", ()),
+        ("bench/run.py", "### 5.4 The benchmark harness", ()),
+        ("bench/review.py", "### 5.4 The benchmark harness", ()),
+        ("bench/check_release.py", "### 5.4 The benchmark harness", ()),
+    ]
 
-    def test_every_flag_is_in_agents_and_manual(self):
+    def test_public_cli_flags_are_in_their_own_documentation(self):
         agents, manual = _read("AGENTS.md"), _read("docs", "USER_MANUAL.md")
-        for name in self.MODULES:
-            mod = __import__(name)
-            flags = _flags(mod.build_parser())
-            self.assertTrue(flags, name)
-            for f in sorted(flags):
-                self.assertIn(f, agents, f"{name}: {f} missing from AGENTS.md")
-                self.assertIn(f, manual, f"{name}: {f} missing from docs/USER_MANUAL.md")
-
-    def test_roundtrip_and_fixture_flags_are_documented(self):
-        # roundtrip.py and the fixture scripts build their parsers inside main(); documented by hand
-        agents, manual = _read("AGENTS.md"), _read("docs", "USER_MANUAL.md")
-        for f in ("--pdf", "--content-list", "--dpi", "--threshold", "--work", "--md",
-                  "--no-tex", "--check", "--score-only", "--refresh-golden", "--only", "--source"):
-            self.assertIn(f, agents, f)
-            self.assertIn(f, manual, f)
+        for path, heading, arguments in self.COMMANDS:
+            with self.subTest(command=path, arguments=arguments):
+                proc = subprocess.run([sys.executable, os.path.join(ROOT, path), *arguments, "--help"],
+                                      capture_output=True, text=True, timeout=30)
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                option_lines = "\n".join(line for line in proc.stdout.splitlines() if line.lstrip().startswith("-"))
+                flags = set(re.findall(r"--[a-z][a-z-]*", option_lines)) - {"--help"}
+                entry = next((line for line in agents.splitlines() if line.startswith("|") and f"`{path}`" in line), "")
+                if path.startswith("bench/") and path != "bench/check_release.py":
+                    entry = next(line for line in agents.splitlines() if line.startswith("| `bench/`"))
+                self.assertTrue(entry, f"{path}: missing AGENTS.md entry")
+                start = next((m for m in re.finditer(r"(?m)^#{1,6} .+$", manual) if m[0].startswith(heading)), None)
+                self.assertIsNotNone(start, heading)
+                level = len(start[0].split()[0])
+                following = re.search(r"(?m)^#{1," + str(level) + r"} ", manual[start.end():])
+                section = manual[start.end():start.end() + following.start()] if following else manual[start.end():]
+                for flag in flags:
+                    self.assertIn(flag, entry, f"{path}: {flag} missing from its AGENTS.md entry")
+                    self.assertIn(flag, section, f"{path}: {flag} missing from its manual section")
 
 
 class HonestyRules(unittest.TestCase):

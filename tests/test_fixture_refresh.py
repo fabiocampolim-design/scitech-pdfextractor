@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 PDFEXTRACTOR contributors
 """Exercise the fixture refresh CLI in a disposable checkout with a controlled extractor."""
+import hashlib
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -217,3 +219,77 @@ runpy.run_path(sys.argv[0], run_name="__main__")
         delivered = (self.fx / "golden" / name).read_bytes()
         self.assertEqual(json.loads(delivered)[0]["text"], "delivered block")
         self.assertEqual((self.fx / "golden_raw" / name).read_bytes(), delivered)
+
+    def test_score_only_keeps_extraction_metadata_and_records_scoring_runtime_separately(self):
+        producer = dict(generated="2001-02-03T04:05Z", source="archived-producer",
+                        versions={"mineru": "producer-version", "python": "producer-python"})
+        previous = json.loads(self.report.read_text())
+        previous.update(producer)
+        self.report.write_text(json.dumps(previous))
+        for stem in IDS:
+            for folder in ("golden", "golden_raw"):
+                shutil.copyfile(ROOT / "tests/fixtures" / folder / (stem + ".md"),
+                                self.fx / folder / (stem + ".md"))
+        reading = self.fx / "golden" / (IDS[0] + ".md")
+        reading.write_bytes(reading.read_bytes().replace(b"\n", b"\r\n"))
+        proc = self.invoke("--score-only", "--source", "golden")
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        report = json.loads(self.report.read_text())
+        for key, value in producer.items():
+            self.assertEqual(report[key], value)
+        self.assertEqual(report["scoring"]["source"], "tests/fixtures/golden")
+        self.assertIsNone(report["scoring"]["versions"]["mineru"])
+        self.assertNotEqual(report["scoring"]["generated"], producer["generated"])
+        self.assertEqual(report["scoring"]["artifacts"][IDS[0]]["markdown_sha256"],
+                         hashlib.sha256(reading.read_bytes()).hexdigest())
+        for stem in IDS:
+            self.assertEqual(report["provenance"][stem], producer)
+
+    def test_partial_refresh_records_each_producer_without_reattributing_other_fixtures(self):
+        old = dict(generated="2001-02-03T04:05Z", source="archived-producer",
+                   versions={"mineru": "producer-version"})
+        previous = json.loads(self.report.read_text())
+        previous.update(old)
+        self.report.write_text(json.dumps(previous))
+        stem, untouched = IDS
+        proc = self.invoke("--refresh-golden", "--only", stem)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        report = json.loads(self.report.read_text())
+        self.assertEqual(report["provenance"][untouched], old)
+        producer = report["provenance"][stem]
+        self.assertNotEqual(producer["generated"], old["generated"])
+        self.assertEqual(producer["source"], "tests/fixtures/out")
+        self.assertIsNone(producer["versions"]["mineru"])
+        record = next((self.fx / "out/documents").glob("*/runs/*/run.json"))
+        self.assertEqual(producer["run_id"], record.parent.name)
+        self.assertEqual(producer["sha256"], json.loads(record.read_text())["sha256"])
+
+
+class FixtureBuildCheckTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        for name in ("build_fixtures.py", "spec.py"):
+            shutil.copyfile(ROOT / "tests/fixtures" / name, self.root / name)
+
+    def invoke(self, *args):
+        return subprocess.run([sys.executable, str(self.root / "build_fixtures.py"), *args],
+                              capture_output=True, text=True,
+                              env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"})
+
+    def test_check_detects_derived_scan_truth_drift(self):
+        built = self.invoke("--no-tex")
+        self.assertEqual(built.returncode, 0, built.stdout + built.stderr)
+        truth = self.root / "truth/F01_formulas_scan.json"
+        data = json.loads(truth.read_text())
+        data.update(scanned=False, title="Changed derived scan truth")
+        truth.write_text(json.dumps(data))
+        checked = self.invoke("--check")
+        self.assertEqual(checked.returncode, 1, checked.stdout + checked.stderr)
+        self.assertIn("F01_formulas_scan.json", checked.stdout)
+
+    def test_check_does_not_create_output_directories(self):
+        checked = self.invoke("--check")
+        self.assertEqual(checked.returncode, 1, checked.stdout + checked.stderr)
+        self.assertEqual({p.name for p in self.root.iterdir()}, {"build_fixtures.py", "spec.py"})

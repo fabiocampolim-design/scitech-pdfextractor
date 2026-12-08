@@ -25,7 +25,7 @@ from __future__ import annotations
 import html
 import re
 
-_TOKEN = re.compile(r"\\[A-Za-z]+|\\.|[^\s]")
+_TOKEN = re.compile(r"\\[A-Za-z]+|\\\s|\\.|[^\s]")
 _DROP_COMMANDS = {r"\displaystyle", r"\textstyle", r"\scriptstyle", r"\,", r"\;", r"\:", r"\!",
                   r"\quad", r"\qquad", r"\ ", r"\nonumber", r"\notag", r"\limits", r"\nolimits"}
 _DROP_WITH_ARG = {r"\tag", r"\label", r"\hspace", r"\vspace"}
@@ -34,6 +34,33 @@ _DELIMS = {r"\left", r"\right", r"\bigl", r"\bigr", r"\Bigl", r"\Bigr", r"\big",
 _RELATIONS = {"=", r"\approx", r"\neq", r"\ne", r"\le", r"\ge", r"\leq", r"\geq", r"\to",
               r"\equiv", r"\sim", r"\simeq", r"\propto", "<", ">", r"\ll", r"\gg", r"\pm", r"\mp"}
 _CW = re.compile(r"\\[A-Za-z]+$")
+_TEXT_COMMANDS = {"\\" + name for name in ("text", "textrm", "mbox", "textit", "textbf", "textsf",
+                                            "texttt", "textnormal", "operatorname")}
+_SEPARATORS = {r"\quad", r"\qquad", r"\;", r"\:", r"\,", "\\ "}
+
+
+def _lex_tokens(s: str, text_spaces: bool = False) -> list[str]:
+    """Keep TeX control spaces and meaningful whitespace in text arguments."""
+    out = []
+    text_groups = []
+    previous_end = 0
+    previous = None
+    for match in _TOKEN.finditer(s):
+        token = match[0]
+        if text_spaces and text_groups and text_groups[-1] and match.start() > previous_end:
+            out.append(" ")
+        if token == "{":
+            text_groups.append(previous in _TEXT_COMMANDS or bool(text_groups and text_groups[-1]))
+        elif token == "}" and text_groups:
+            text_groups.pop()
+        if token.startswith("\\") and token[1:].isspace():
+            token = "\\ "
+        if text_spaces and text_groups and text_groups[-1] and token in _SEPARATORS:
+            token = " "
+        out.append(token)
+        previous_end = match.end()
+        previous = token
+    return out
 
 
 def strip_wrappers(s: str) -> str:
@@ -119,7 +146,7 @@ def tokens(s: str, keep_all: bool = False) -> list[str]:
     redundant braces) unless keep_all, which only removes empty groups and
     single-token argument braces."""
     s = strip_wrappers(s)
-    toks = _TOKEN.findall(s)
+    toks = _lex_tokens(s, text_spaces=not keep_all)
     if keep_all:
         return _tidy_braces(toks, redundant=False)
     out: list[str] = []
@@ -127,6 +154,9 @@ def tokens(s: str, keep_all: bool = False) -> list[str]:
     while i < len(toks):
         t = toks[i]
         if t in _DROP_COMMANDS:
+            if (t in _SEPARATORS and out and out[-1].isdigit()
+                    and i + 1 < len(toks) and toks[i + 1].isdigit()):
+                out.append("\\ ")
             i += 1
             continue
         if t in _DROP_WITH_ARG:
@@ -204,7 +234,7 @@ _COMMAND = re.compile(r"\\([A-Za-z]+)|\\.")
 def delivery_format(body: str, entities: bool = True, latex: bool = True) -> tuple[str, str | None]:
     """Return the candidate and, when acceptance requires the PDF, a reason."""
     decoded = html.unescape(body) if entities else body
-    tokens_in = _TOKEN.findall(decoded)
+    tokens_in = _lex_tokens(decoded)
     depth = 0
     for token in tokens_in:
         depth += (token == "{") - (token == "}")

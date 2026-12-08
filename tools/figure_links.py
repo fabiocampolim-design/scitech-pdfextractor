@@ -2,43 +2,89 @@
 # Copyright 2026 PDFEXTRACTOR contributors
 """Keep engine-generated image references usable when a Markdown file moves."""
 import filecmp
+import html
 import os
 from pathlib import Path
 import re
 import shutil
 from urllib.parse import quote, unquote, urlsplit, urlunsplit
 
-
-# Generated Markdown uses inline images, or HTML img elements. Keep the alt
-# text, title, surrounding markup and literal Markdown examples untouched.
-_IMAGE = re.compile(
-    r"(?P<code>^(?: {0,3})(?P<fence>`{3,}|~{3,})[^\n]*\n.*?(?:^ {0,3}(?P=fence)[`~]*[ \t]*$|\Z)"
-    r"|^(?: {4}|\t)[^\n]*|(?P<ticks>`+)[^\n]+?(?P=ticks))"
-    r"|!\[(?:\\.|[^\]\\])*\]\(\s*(?:<(?P<angle>[^>\n]+)>|(?P<bare>(?:[^\s()\\]|\\.|\([^()\s]*\))+))"
-    r"|<img\b[^>]*?\bsrc\s*=\s*(?P<quote>[\"'])(?P<html>.*?)(?P=quote)",
-    re.MULTILINE | re.DOTALL | re.IGNORECASE,
-)
+from postprocess import HTML_ATTRIBUTE
+from review_figures import HTML_TAGS, definitions, images as markdown_images
 
 
 def image_urls(text, relocate):
-    def replace(m):
-        if m["code"]:
-            return m[0]
-        group = next(k for k in ("angle", "bare", "html") if m[k] is not None)
-        original = m[group]
+    def moved_url(original):
         if original.lower().startswith("data:"):
-            return m[0]
-        uri = urlsplit(original)
+            return original
+        try:
+            uri = urlsplit(original)
+        except ValueError:
+            return original
         if not uri.path or uri.scheme or uri.netloc or uri.path.startswith("/"):
-            return m[0]
+            return original
         path = Path(unquote(re.sub(r"\\([()])", r"\1", uri.path)))
         moved = relocate(path)
         if moved == path:
-            return m[0]
-        value = urlunsplit(("", "", quote(moved.as_posix(), safe="/-._~"), uri.query, uri.fragment))
-        start = m.start(group) - m.start()
-        return m[0][:start] + value + m[0][start + len(original):]
-    return _IMAGE.sub(replace, text)
+            return original
+        return urlunsplit(("", "", quote(moved.as_posix(), safe="/-._~"), uri.query, uri.fragment))
+
+    def srcset(value):
+        # A data URI can contain commas: URLs end at whitespace, and a
+        # trailing comma ends a candidate without a descriptor.
+        changes = []
+        pos = 0
+        while pos < len(value):
+            while pos < len(value) and (value[pos].isspace() or value[pos] == ","):
+                pos += 1
+            start = pos
+            while pos < len(value) and not value[pos].isspace():
+                pos += 1
+            end = pos
+            while end > start and value[end - 1] == ",":
+                end -= 1
+            if end > start:
+                replacement = moved_url(value[start:end])
+                if replacement != value[start:end]:
+                    changes.append((start, end, replacement))
+            if end == pos:
+                while pos < len(value) and value[pos] != ",":
+                    pos += 1
+        for a, b, replacement in reversed(changes):
+            value = value[:a] + replacement + value[b:]
+        return value
+
+    changes = []
+    for image in markdown_images(text, definitions([text])):
+        if image.html_tag:
+            for tag in HTML_TAGS.finditer(text, image.start, image.end):
+                if (tag["name"] or "").lower() not in ("img", "source"):
+                    continue
+                for attribute in HTML_ATTRIBUTE.finditer(text, tag.start(), tag.end()):
+                    name = attribute[1].lower()
+                    group = next((n for n in (2, 3, 4) if attribute[n] is not None), None)
+                    if name not in ("src", "srcset") or group is None:
+                        continue
+                    original = html.unescape(attribute[group])
+                    replacement = srcset(original) if name == "srcset" else moved_url(original)
+                    if replacement != original:
+                        replacement = html.escape(replacement, quote=True)
+                        if group == 4:
+                            replacement = '"' + replacement + '"'
+                        changes.append((*attribute.span(group), replacement))
+        else:
+            replacement = moved_url(image.url)
+            if replacement == image.url:
+                continue
+            if image.dest:
+                changes.append((*image.dest, replacement))
+            else:
+                # Expand this image occurrence only. A shared definition can
+                # also serve an ordinary link whose destination must stay literal.
+                changes.append((image.start, image.end, image.with_file(text, replacement)))
+    for a, b, replacement in sorted(changes, reverse=True):
+        text = text[:a] + replacement + text[b:]
+    return text
 
 
 def mineru_asset(path, stem):

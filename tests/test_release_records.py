@@ -158,6 +158,29 @@ class ReleaseRecordTests(unittest.TestCase):
         (path.parent / "plot_trial.alt" / "quick.md").write_bytes(b"\xff")
         self.assertTrue(self.check()["errors"])
 
+    def test_corrupt_images_are_case_errors_and_do_not_escape_the_run(self):
+        path, _ = self.saved_run()
+        image = path.parent / "broken.png"
+        image.write_bytes(b"\x89PNG\r\n\x1a\ntruncated")
+        (path.parent / "plot_trial.md").write_text("![plot](broken.png)")
+        self.assertTrue(self.check()["errors"])
+        external = self.root / "private.png"
+        external.write_bytes(b"private data")
+        for target in (str(external), "../../../../../private.png"):
+            result = check_release.inspect_image(target, path.parent)
+            self.assertIn("within the run", result["error"])
+
+    def test_malformed_truth_is_a_case_error(self):
+        self.saved_run(case="F02_tables")
+        truth = self.inputs / "F02_tables.json"
+        for content in ({}, {"tables": []}, {"tables": [{"grid": []}]},
+                        {"tables": [{"grid": "wrong"}] * 2}):
+            truth.write_text(json.dumps(content))
+            self.assertIn("truth", " ".join(self.check(case="F02_tables")["errors"]).lower())
+        self.saved_run(case="F01_formulas")
+        (self.inputs / "F01_formulas.json").write_text('{}')
+        self.assertIn("truth", " ".join(self.check(case="F01_formulas")["errors"]).lower())
+
     def test_expected_empty_scan_needs_valid_failure_evidence(self):
         path, record = self.saved_run(case="F01_formulas_scan")
         failed = {**record, "status": "failed", "markdown": None, "engine": None,
@@ -195,7 +218,7 @@ class ReleaseRecordTests(unittest.TestCase):
 
     def test_programming_errors_are_not_disguised_as_bad_records(self):
         self.saved_run(case="F02_tables")
-        (self.inputs / "F02_tables.json").write_text('{"tables": []}')
+        (self.inputs / "F02_tables.json").write_text('{"tables": [{"grid": [["A"]]}, {"grid": [["B"]]}]}')
         with patch.object(check_release, "table_results", side_effect=TypeError("internal bug")):
             with self.assertRaisesRegex(TypeError, "internal bug"):
                 self.check(case="F02_tables")

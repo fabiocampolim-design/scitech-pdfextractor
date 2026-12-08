@@ -5,9 +5,8 @@ that file says where a paragraph, a formula or a table cell sat on the page,
 and converting the Markdown back to PDF produces a *different* page
 (other fonts, line breaks, columns, figure placement). A pixel diff between
 the regenerated PDF and the original therefore measures typesetting, not
-extraction, and no extractor in the field validates itself that way (see
-`audits/` for the survey). This project uses three round trips that do mean
-something, and one sidecar file that carries the positions.
+extraction. This project checks generated source fixtures, element renders
+and document text, with a sidecar that carries the positions.
 
 To check a delivered draft, pass its Markdown as well as the original
 coordinates. The report records fingerprints for the PDF, Markdown and
@@ -43,11 +42,13 @@ Every block of the Markdown is one entry, in reading order:
 * `type` is one of `text`, `equation`, `table`, `image`, `list`, `header`,
   `footer`, `page_number` (and a few rarer ones). `text` blocks carry
   `text_level` (1 = title, 2 = section heading). Page furniture is labelled,
-  which is how the post-processor removes it without guessing.
+  which supplies evidence for cleanup proposals; matching text alone does
+  not establish which delivered occurrence is page furniture.
 
 So the question "where was this formula on the page?" is answered by the
 sidecar, not by the Markdown; the Markdown stays clean for readers and LLMs.
-A block in the Markdown is matched to its sidecar entry by order and text.
+A delivered formula is matched by canonical key only when that reading and
+source occurrence are unique; ambiguous or missing matches remain unavailable.
 
 ## Level 1 - source round trip (fixtures, ground truth known)
 
@@ -62,7 +63,7 @@ scores the Markdown against the truth:
 | `text_word_sim` | 1 - word-level edit distance of the body text (math replaced by a placeholder on both sides) |
 | `headings` | fraction of section titles that came out as `#` headings |
 | `accents` | fraction of accented words (NFC) that survived intact |
-| `furniture_leaks` | running headers/footers/page numbers found in the body (must be 0) |
+| `furniture_leaks` | declared furniture strings found in prose, headings or table cells (must be 0 on fixtures) |
 | `formula_sim`, `formula_exact` | Mean token similarity and fraction of canonical exact matches across expected formula occurrences. Each extracted occurrence can earn credit once. Missing occurrences score zero. |
 | `formula_layout_mismatches` | Matched occurrences that changed between inline and display layout, with the expected and observed positions. |
 | `table_cells`, `table_shape` | Mean cell accuracy at the original row and column and fraction of grids with matching dimensions. Each HTML or Markdown pipe table can match once. |
@@ -95,7 +96,7 @@ unclosed `\sqrt{`, a stray `{}` all fail to compile).
 
 `tools/roundtrip.py document --pdf paper.pdf --md paper.md`
 
-The Markdown (images stripped) is compiled with `pandoc --pdf-engine=xelatex`;
+The Markdown is compiled with `pandoc --pdf-engine=xelatex`;
 it must compile (malformed LaTeX and tables fail here). Then the text layer
 of the regenerated PDF is compared with the original's. The historical
 `number_recall` measures unique number strings. The additional
@@ -105,6 +106,9 @@ coverage and 33.33% occurrence recall. Original, retained, missing and extra
 totals and missing/extra token counts expose the difference. Neither metric
 establishes that a value remains in the right paragraph or table cell.
 Word recall measures unique word types. Never a pixel comparison of pages.
+Automatic page numbering is disabled so a generated footer cannot replace a
+dropped measurement in the recall counts. Image handling follows the shared
+Markdown image inventory; a render remains subject to the isolated worker.
 
 Both render checks use Linux bubblewrap (`bwrap`). The compiler receives a
 fresh job directory, read-only public runtime files, no network and no
@@ -112,20 +116,12 @@ private host files. Shell escape is disabled; formula and document jobs
 retain their process deadlines. If isolation is unavailable, the check is
 unavailable and the host compiler is not used as a fallback. TeX Live and
 Pandoc must be installed in locations the worker can access safely.
+Public runtime mounts are readable; host home directories and private
+configuration are not mounted. Compiler output capture, memory, CPU and file
+sizes are bounded, and an aggregate job-size monitor stops excessive output.
+The monitor is polling, so it is not a hard filesystem quota. Raw TeX remains
+supported inside this boundary.
 
 Run the checks with a Python interpreter that has `requirements.txt`
 installed, including PyMuPDF and NumPy. Equation scores and flags use
 ordinary Python numbers and booleans so reports can be exported as JSON.
-
-## What the field does (for reference)
-
-* Source round trip: Nougat (arXiv LaTeX vs PDF), OmniDocBench and DP-Bench
-  (per-page ground truth; edit distance, TEDS, NID).
-* Element render round trip: CDM (character detection matching on rendered
-  formulas, used by OmniDocBench and UniMERNet); olmOCR-bench renders
-  equations with KaTeX and checks symbol presence and position.
-* Unit tests over the output: olmOCR-bench (8 400 pass/fail tests: text
-  present, header absent, reading order, table-cell neighbours, math).
-* PDF -> Markdown -> PDF as a check: nobody. Mathpix Markdown can be exported
-  to PDF/LaTeX/DOCX, pandoc and Typst render any Markdown, but no tool
-  compares the result with the original, for the reason given at the top.

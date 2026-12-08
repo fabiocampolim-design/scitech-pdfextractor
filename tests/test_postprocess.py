@@ -46,11 +46,10 @@ class FurnitureTests(unittest.TestCase):
         {"type": "text", "page_idx": 0, "text": "A long paragraph that says something once and only once here."},
     ]
 
-    def test_repeated_short_lines_are_removed(self):
+    def test_text_only_furniture_matches_are_retained(self):
         md = "Body text.\n\nVOLUME 83, NUMBER 13\n\n2636\n\nMore body.\n\nVOLUME 83, NUMBER 13\n\n2637\n"
         out, n = strip_furniture(md, self.BLOCKS)
-        self.assertEqual(n, 4)
-        self.assertNotIn("VOLUME", out)
+        self.assertEqual((out, n), (md, 0))
         self.assertIn("More body.", out)
 
     def test_without_sidecar_nothing_happens(self):
@@ -60,8 +59,7 @@ class FurnitureTests(unittest.TestCase):
     def test_repeated_body_words_are_kept(self):
         # MinerU emits "where" (before an equation) as its own text block; it
         # repeats on every page of a physics paper and is not furniture.
-        # Only blocks the extractor typed as furniture, or short text blocks
-        # sitting in the page margins, may be removed.
+        # Even matching typed furniture needs source-occurrence evidence.
         blocks = [
             {"type": "text", "page_idx": 0, "bbox": [96, 400, 160, 418], "text": "where"},
             {"type": "text", "page_idx": 1, "bbox": [96, 512, 160, 530], "text": "where"},
@@ -75,9 +73,9 @@ class FurnitureTests(unittest.TestCase):
               "Copyright 2026 Fixture Society.\n")
         out, n = strip_furniture(md, blocks)
         self.assertEqual(out.count("where"), 2)
-        self.assertNotIn("Fixture Phys", out)
+        self.assertEqual(out.count("Fixture Phys"), 2)
         self.assertEqual(out.count("Copyright"), 2)  # positions alone need approval
-        self.assertEqual(n, 2)
+        self.assertEqual(n, 0)
 
 
 class ProcessTests(unittest.TestCase):
@@ -94,7 +92,7 @@ class ProcessTests(unittest.TestCase):
         out, rep = process(md)
         self.assertIn("Prices are $5 and $10 each", out)
         self.assertIn("$x$ and $2x$", out)   # real formulas are still rewritten
-        self.assertEqual(rep["latex"], 2)
+        self.assertEqual(rep["latex"], 1)
 
     def test_price_before_inline_math_preserves_prose_and_formats_the_real_formula(self):
         for source, expected in [
@@ -109,7 +107,7 @@ class ProcessTests(unittest.TestCase):
             with self.subTest(source=source):
                 out, report = process(source + "\n")
                 self.assertEqual(out, expected + "\n")
-                self.assertEqual(report["latex"], 1)
+                self.assertEqual(report["latex"], int("$x$" not in source))
 
     def test_numeric_math_with_padded_delimiters_still_formats(self):
         source = r"The fitted $5 x $ and $ 2 y $ terms cost \$7." + "\n"

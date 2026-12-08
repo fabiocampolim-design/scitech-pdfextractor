@@ -70,6 +70,30 @@ class WatchTests(unittest.TestCase):
             log = next((out / "logs").glob("watch-*.log")).read_text(encoding="utf-8")
             self.assertIn("FAILED", log)
 
+    def test_same_week_rerun_preserves_previous_changes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            args = ["--weekly", "--quiet", "--outdir", str(out), "--state-dir", str(out / ".state")]
+            self.assertEqual(w.main(args, get=fake_get), 0)
+            report, = out.glob("*-W*.md")
+            original = report.read_bytes()
+            self.assertEqual(w.main(args, get=fake_get), 0)
+            self.assertEqual(report.read_bytes(), original)
+
+    def test_corrupt_saved_state_and_bad_api_shapes_fail_with_a_log(self):
+        for corrupt in ("{", "[]", '{"head": 3}'):
+            with self.subTest(corrupt=corrupt), tempfile.TemporaryDirectory() as tmp:
+                out = Path(tmp)
+                (out / "state.json").write_text(corrupt)
+                self.assertEqual(w.main(["--weekly", "--quiet", "--outdir", str(out),
+                                         "--state-dir", str(out)], get=fake_get), 1)
+                self.assertEqual((out / "state.json").read_text(), corrupt)
+                self.assertIn("FAILED", next((out / "logs").glob("*.log")).read_text())
+        for bad in ({"message": "rate limited"}, [None], "wrong"):
+            with self.subTest(bad=bad), tempfile.TemporaryDirectory() as tmp:
+                self.assertEqual(w.main(["--snapshot", "--quiet", "--outdir", tmp,
+                                         "--state-dir", tmp], get=lambda url: bad), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

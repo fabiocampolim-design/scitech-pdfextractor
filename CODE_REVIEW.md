@@ -1,5 +1,9 @@
 # PDFEXTRACT salvage review
 
+Historical review and repair record. The baseline hash below belongs to the
+private source history, not the sanitized public Git history. Current behavior
+is documented in [the manual](docs/USER_MANUAL.md) and [review corrections](docs/REVIEW_CORRECTIONS.md).
+
 1 December 2026 · Version 0.10.0 · `main` at `ec81ee0842adfb395d9614a4fd740384778f3e94`
 
 **The recovered extractor is worth preserving. Its most urgent defects can change scientific content or publish the wrong document while reporting success.** On a real paper, cleanup erased the author’s byline. On another, the comparison labeled a numerical error as agreement and hid the passage from the HTML review. Both failures can be tested with material already in the archive.
