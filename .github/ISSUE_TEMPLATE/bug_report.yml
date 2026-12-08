@@ -1,0 +1,53 @@
+# SPDX-License-Identifier: Apache-2.0
+name: Extraction or reader problem
+description: Report a wrong reading, lost content, review problem or failed command.
+title: "[Bug] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        A small reproducible example is most useful. Share generated samples
+        or material you have permission to publish, and remove credentials
+        and personal paths from any attached logs.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Affected area
+      options:
+        - Extraction or engine setup
+        - Equations, tables or reading order
+        - Cleanup or missing content
+        - HTML review, editing or export
+        - Book ranges or resume
+        - Comparison or validation
+        - Documentation or other
+    validations:
+      required: true
+  - type: textarea
+    id: observed
+    attributes:
+      label: What happened, and what should have happened?
+      description: For a wrong reading, quote the source and extracted versions with the PDF page number.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Command or reader steps
+      description: Include the engine selection, relevant flags or the sequence of reader actions.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Versions and environment
+      description: Include the project version or commit, engine versions, Linux distribution and browser if relevant.
+      placeholder: "Project commit/version, engine and backend, Python, CPU/GPU, browser"
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Reproduction evidence
+      description: Attach a shareable sample or crop, Markdown, block sidecar, screenshot or relevant log excerpt. State if the PDF cannot be shared.

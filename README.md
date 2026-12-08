@@ -20,8 +20,10 @@ The demonstration uses a generated sample; extraction waits are shortened.
 
 **Feedback is highly appreciated** — especially reports of formulas that
 came out wrong, tables that lost cells, accents the repair did not catch,
-and timings on other hardware. Open an issue with the PDF page (if you may
-share it) and the `.blocks.json` sidecar.
+and timings on other hardware. [Report a problem](https://github.com/fabiocampolim-design/scitech-pdfextractor/issues/new?template=bug_report.yml)
+with the PDF page (if you may share it) and the `.blocks.json` sidecar.
+
+[Contributing guide](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [Citation](CITATION.cff)
 
 ## Why this exists
 

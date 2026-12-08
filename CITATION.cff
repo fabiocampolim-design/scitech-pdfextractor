@@ -1,6 +1,6 @@
 cff-version: 1.2.0
 message: "If you use this pipeline or its fixture suite, please cite it as below, and cite MinerU itself (see NOTICE)."
-title: "SciTech PDF Extractor: scientific-PDF to Markdown extraction with a ground-truth fixture suite and element round-trip checks"
+title: "SciTech PDF Extractor: scientific PDF extraction, source-based review and traceable Markdown"
 type: software
 version: "0.10.0"
 date-released: "2026-09-04"

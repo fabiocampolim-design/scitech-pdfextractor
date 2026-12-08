@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: Apache-2.0
+name: Workflow improvement
+description: Propose an improvement to extraction, scientific review or reproducibility.
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What task is difficult today?
+      description: Describe the document or workflow and the current limitation.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Desired behavior
+      description: Explain the expected result and how someone would check it against the source.
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Examples or alternatives
+      description: Add shareable examples, existing workarounds or related tools if available.

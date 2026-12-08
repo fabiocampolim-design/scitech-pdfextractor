@@ -1,8 +1,8 @@
 # Contributing
 
-Thank you for looking. This is a small repository whose whole point is to
-*measure* PDF extraction rather than to trust it, so the most valuable
-contributions are evidence, not features.
+This project connects scientific PDF extraction, source-based review and
+retained evidence. Useful contributions help a reader identify, reproduce
+and correct a scientific reading without losing its source or history.
 
 ## What is most useful
 
@@ -12,6 +12,8 @@ In rough order of value:
    table whose columns were merged, an author line that vanished, an accent
    the repair did not catch. Open an issue with the PDF page (if you may
    share it), the produced Markdown and the `<name>.blocks.json` sidecar.
+   The [bug report form](https://github.com/fabiocampolim-design/scitech-pdfextractor/issues/new?template=bug_report.yml)
+   asks for the command, engine/version and source location needed to reproduce it.
    If you can, add the case as a fixture in `tests/fixtures/spec.py` — it
    is then measured on every run, forever.
 2. **A post-processing pass that removed something it should not have.**
@@ -28,16 +30,17 @@ In rough order of value:
 
 ## Ground rules for code
 
-- **Failing test first.** Every fix arrives with a test that failed before it
+- **Failing test first.** Every behavior fix arrives with a test that failed before it
   (`tests/`, `python -m unittest discover -s tests`).
-- **Floors never go down.** `tests/fixtures/floors.json` holds regression
-  floors per fixture and metric; a change that lowers a metric fails the
-  suite. Raising one is recorded with `run_fixtures.py --refresh-golden`.
+- **Floors never go down.** `tests/fixtures/floors.json` and
+  `tests/fixtures/formula_occurrence_floors.json` hold regression floors; a change that
+  lowers a metric fails the suite. Refresh baselines with
+  `run_fixtures.py --refresh-golden` and inspect the measured changes.
 - **The post-processor never guesses.** It rewrites spacing, composes
   accents that exist as letters, removes lines proven repeated in the page
   margins, unescapes entities. Lost content is *reported*, never invented.
 - **`pyflakes` must be clean** over the whole tree, before the suite:
-  `python -m pyflakes pipeline tools tests docs scripts`.
+  `python -m pyflakes pipeline tools tests docs scripts bench`.
 - **Every `.py` file carries an SPDX header** in its first five lines.
 - **Do not hand-edit a generated file.** `tests/fixtures/{src,truth,pdf}/`
   and `docs/USER_MANUAL.{html,pdf}` are generated; regenerate them:
@@ -45,9 +48,9 @@ In rough order of value:
   python tests/fixtures/build_fixtures.py
   python docs/build_manual.py
   ```
-- **Command-line flags are documented in three places** (`README.md`,
-  `docs/USER_MANUAL.md`, `AGENTS.md`); `tests/test_docs_guard.py` fails
-  when they drift.
+- **Document command-line flags in their owning sections** of
+  `docs/USER_MANUAL.md` and `AGENTS.md`. Keep the README's workflow examples
+  and selftest pointer consistent. `tests/test_docs_guard.py` checks this contract.
 - **No personal data.** Fixtures are generated from LaTeX sources we wrote;
   real papers used for survival runs are never committed (`.gitignore`).
 
@@ -55,7 +58,7 @@ In rough order of value:
 
 ```
 python -m pip install -r requirements.txt
-python -m pyflakes pipeline tools tests docs scripts     # must be silent
+python -m pyflakes pipeline tools tests docs scripts bench  # must be silent
 python -m unittest discover -s tests                     # read the exit code
 python pipeline/extract.py --selftest                    # if MinerU is installed
 ```
@@ -66,12 +69,22 @@ this repository is for.
 
 ## Scope
 
-The product is a measured pipeline around extractors other people wrote.
-Contributions that improve the measurement, the repair passes, the fixtures
-or the engine registry are welcome. Contributions that re-implement an
-extractor, or that merge engines' outputs automatically, are not: the
-archived experiment in `docs/experiments/ensemble` shows why (see
-`docs/DESIGN.md` §3).
+The product is a review workflow around independent extraction engines.
+Contributions to scientific comparison, source geometry, conservative
+cleanup, verified book checkpoints, review controls, measurement and engine
+integration are welcome. Scientific reading choices stay explicit. The
+archived automatic-merge experiment in `docs/experiments/ensemble` explains
+that decision (see `docs/DESIGN.md` §3).
+
+## Commit attribution
+
+Use an author email associated with your GitHub account if you want GitHub
+to link your commits to its contributor display. GitHub provides a `noreply`
+address for this purpose; a personal email is unnecessary. See
+[GitHub's commit email guide](https://docs.github.com/en/account-and-profile/how-tos/email-preferences/setting-your-commit-email-address).
+
+Describe AI assistance in the pull request when relevant. The README's
+**How it was built** section records maintainer and AI-tool roles separately.
 
 ## Conduct
 
