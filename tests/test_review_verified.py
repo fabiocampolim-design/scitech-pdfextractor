@@ -130,6 +130,80 @@ class VerifiedReaderTests(unittest.TestCase):
         reopened = Review(self.run, registry=ROOT / "engines.toml")
         self.assertNotIn("Looking for", reopened.view()["sections"][0]["items"][0]["retry_status"])
 
+    def test_unexpected_engine_exceptions_finish_the_retry(self):
+        self.review()
+        for error in (KeyError("engine"), TypeError("invalid result"), AttributeError("runtime")):
+            with self.subTest(error=type(error).__name__), patch.object(self.r, "next_reading", side_effect=error):
+                value = self.act("retry", "i0", reason="Check source")
+            self.assertIn("Retry failed", value["sections"][0]["items"][0]["retry_status"])
+
+    def test_merging_primary_and_optional_does_not_offer_omit_for_joined_primary(self):
+        self.review()
+        state = self.r.read()
+        extra = new_item("extra", "para", "Alternative paragraph.", "quick")
+        extra.update(optional=True, included=False, resolved=True)
+        state["sections"][0]["items"].insert(0, extra)
+        self.r.save(state)
+        merged = self.act("merge", "extra", other="i0")["sections"][0]["items"][0]
+        self.assertFalse(merged.get("optional"))
+        self.assertTrue(merged["needs_decision"])
+        with self.assertRaisesRegex(ValueError, "Omission applies"):
+            self.act("omit", "extra")
+
+    def test_reviewed_export_returns_bytes_without_writing_files(self):
+        self.review()
+        self.act("approve")
+        before = {p: p.read_bytes() for p in self.r.work.rglob("*") if p.is_file()}
+        self.assertIn(self.paragraphs[0].encode(), self.r.export(True))
+        self.r.export(True, True)
+        self.assertEqual({p: p.read_bytes() for p in self.r.work.rglob("*") if p.is_file()}, before)
+
+    def test_local_reference_image_is_packaged_for_reviewed_download(self):
+        self.review("A plot follows.\n\n![plot][f]\n\n[f]: plot.png?quality=1#xywh=0,0,10,10\n")
+        self.act("approve")
+        with zipfile.ZipFile(io.BytesIO(self.r.export(True, True))) as bundle:
+            self.assertTrue(any(name.startswith("assets/") for name in bundle.namelist()))
+            self.assertIn(b"![plot](assets/", bundle.read("reviewed.md"))
+            self.assertIn(b"?quality=1#xywh=0,0,10,10)", bundle.read("reviewed.md"))
+
+    def test_retry_candidate_asset_collection_uses_its_own_reference_definitions(self):
+        from review_document import collect_assets
+        self.review()
+        candidate = self.run / "candidate.md"
+        for source, packaged in (("![plot][p]\n\n[p]: plot.png\n", True),
+                                 ("![plot][p]\n\n[p]: https://example.invalid/plot.png\n", False),
+                                 ("![unresolved]\n", False)):
+            with self.subTest(source=source):
+                candidate.write_text(source)
+                collected = collect_assets(source, candidate, self.run, self.r.assets)
+                if packaged:
+                    self.assertIn("![plot](assets/", collected)
+                else:
+                    self.assertEqual(collected, source)
+
+    def test_legacy_source_correction_preserves_saved_audit_and_approved_text(self):
+        self.review()
+        self.act("approve")
+        bundled = self.run / "paper.alt"
+        bundled.mkdir()
+        (bundled / "quick.md").write_text("Bundled Quick reading.")
+        state = self.r.read()
+        state.pop("external_sources", None)
+        state["alternative_runs"] = [str(self.root / "external")]
+        state["candidate_runs"]["quick"] = "formerly-recorded-external"
+        entry = dict(action="retry result", engine="quick", run_id="formerly-recorded-external")
+        state["history"].append(entry)
+        state["sections"][0]["items"][0]["history"].append(dict(entry))
+        self.r.save(state)
+        reopened = Review(self.run, registry=ROOT / "engines.toml")
+        saved, public = reopened.read(), reopened.view()
+        self.assertEqual(saved["corrected_run_ids"], {"quick": "formerly-recorded-external"})
+        self.assertEqual(saved["history"][-1]["run_id"], "formerly-recorded-external")
+        self.assertEqual(public["history"][-1]["run_id"], "verified-reader")
+        self.assertEqual(public["history"][-1]["recorded_run_id"], "formerly-recorded-external")
+        self.assertEqual(public["sections"][0]["status"], "approved")
+        self.assertEqual(public["sections"][0]["items"][0]["text"], self.paragraphs[0])
+
     def test_separate_unmatched_backticks_cannot_hide_a_packaged_image_in_zip(self):
         self.review("Use ``quoted'' prose here.\n\n![plot](plot.png)\n\nMore ``quoted'' prose here.\n")
         self.act("approve")
@@ -172,10 +246,16 @@ class VerifiedReaderTests(unittest.TestCase):
             self.assertEqual(response.headers.get("Cross-Origin-Resource-Policy"), "same-origin")
         for path, headers in (("/api/review", {"Host": "elsewhere.invalid"}),
                               ("/source.pdf", {"Sec-Fetch-Site": "cross-site"}),
-                              ("/export/reviewed.md", {"Sec-Fetch-Site": "cross-site"})):
+                              ("/export/reviewed.md", {"Sec-Fetch-Site": "cross-site"}),
+                              ("/api/review", {"Sec-Fetch-Site": "same-site"}),
+                              ("/api/review", {"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "navigate",
+                                               "Sec-Fetch-Dest": "document"})):
             with self.subTest(path=path), self.assertRaises(HTTPError) as error:
                 urlopen(Request(url + path, headers=headers))
             self.assertEqual(error.exception.code, 403)
+        navigation = {"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document"}
+        with urlopen(Request(url + "/", headers=navigation)) as response:
+            self.assertEqual(response.status, 200)
         self.assertFalse((self.r.work / "reviewed.md").exists())
         req = dict(action="retry", section=self.r.view()["sections"][0]["id"], item="i0",
                    revision=self.r.view()["revision"], reason="Check source")
@@ -209,24 +289,18 @@ class VerifiedReaderTests(unittest.TestCase):
         self.assertTrue(recovered["needs_decision"])
         self.assertEqual(reopened.view()["sections"][0]["status"], "pending")
 
-    def test_retry_restart_recovery_distinguishes_live_and_dead_owner_processes(self):
+    def test_retry_recovery_uses_lock_ownership_instead_of_reused_pid(self):
+        import fcntl
         self.review()
-        worker = "import sys; print('ready',flush=True); sys.stdin.readline()"
-        with subprocess.Popen([sys.executable, "-c", worker], stdin=subprocess.PIPE,
-                              stdout=subprocess.PIPE, text=True) as process:
-            try:
-                self.assertEqual(process.stdout.readline().strip(), "ready")
-                state = self.r.read()
-                item = state["sections"][0]["items"][0]
-                item.update(retry_status="Looking for an independent reading.", needs_decision=True,
-                            retry_batch="interrupted", retry_owner=process.pid)
-                self.r.save(state)
-                live = Review(self.run, registry=ROOT / "engines.toml")
-                self.assertIn("Looking for", live.view()["sections"][0]["items"][0]["retry_status"])
-            finally:
-                process.communicate("release\n", timeout=5)
-        with self.assertRaises(ProcessLookupError):
-            os.kill(process.pid, 0)
+        state = self.r.read()
+        item = state["sections"][0]["items"][0]
+        item.update(retry_status="Looking for an independent reading.", needs_decision=True,
+                    retry_batch="interrupted", retry_owner=os.getpid())
+        self.r.save(state)
+        with (self.r.work / "retry.lock").open("a+b") as handle:
+            fcntl.flock(handle, fcntl.LOCK_EX)
+            active = Review(self.run, registry=ROOT / "engines.toml")
+            self.assertIn("Looking for", active.view()["sections"][0]["items"][0]["retry_status"])
         recovered = Review(self.run, registry=ROOT / "engines.toml")
         item = recovered.view()["sections"][0]["items"][0]
         self.assertIn("interrupted", item["retry_status"])

@@ -8,7 +8,8 @@ from pathlib import Path
 
 import pymupdf
 
-from book_extract import command_sources, configuration_files, digest_file, inventory, runtime_identity
+from book_extract import (command_sources, configuration_files, digest_file, inventory,
+                          launcher_pdf_identity, runtime_identity)
 from engines import _engine_environment, _values, effective_configuration, engine_definition
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -36,6 +37,7 @@ def retry_identity(engine, registry, source_hash, locations, kind, *, force_ocr=
         engine=engine_definition(engine), paths=registry.paths, interpreter=str(python),
         interpreter_sha256=digest_file(python) if python.is_file() else None,
         runtime=runtime_identity(python, environment),
+        source_pdf_runtime=launcher_pdf_identity(),
         command_sources={name: digest for name, digest in command_sources(engine, registry).items()
                          if Path(name).suffix.lower() in (".py", ".sh", ".ps1", ".json", ".toml", ".yaml", ".yml", ".ini", ".cfg")
                          or os.access(name, os.X_OK)},
@@ -46,11 +48,61 @@ def retry_identity(engine, registry, source_hash, locations, kind, *, force_ocr=
             "tools/postprocess.py", "tools/latexnorm.py", "tools/figure_links.py",
             "pipeline/extract.py", "pipeline/engine_adapter.py")},
     )
-    effective = effective_configuration(environment, values.values(), engine.environment)
+    effective = effective_configuration(environment, values.values(),
+                                        (*engine.environment, *engine.identity_environment))
     identity["effective_environment"] = effective["environment"]
     identity["configuration_files"].update(effective["configuration_files"])
     key = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
     return key, identity
+
+
+def _exterior_text_redactions(page, rect):
+    """Choose exterior glyph slivers without touching any intersecting glyph.
+
+    MuPDF removes a whole glyph when any part touches a text redaction. Image
+    redactions therefore run separately. In the rare case that an exterior
+    glyph is wholly covered by an intersecting glyph box, use a raster input.
+    """
+    raw = page.get_text("rawdict", flags=pymupdf.TEXTFLAGS_RAWDICT &
+                        ~pymupdf.TEXT_MEDIABOX_CLIP & ~pymupdf.TEXT_PRESERVE_IMAGES,
+                        clip=pymupdf.INFINITE_RECT())
+    boxes = [pymupdf.Rect(char["bbox"]) for block in raw["blocks"]
+             for line in block.get("lines", []) for span in line["spans"] for char in span["chars"]]
+    kept = [box for box in boxes if box.intersects(rect)]
+    redactions = []
+    for box in boxes:
+        if box.intersects(rect) or box.is_empty:
+            continue
+        pieces = [box]
+        for protected in kept:
+            remaining = []
+            for piece in pieces:
+                overlap = piece & protected
+                if overlap.is_empty:
+                    remaining.append(piece)
+                    continue
+                remaining.extend(area for area in (
+                    pymupdf.Rect(piece.x0, piece.y0, piece.x1, overlap.y0),
+                    pymupdf.Rect(piece.x0, overlap.y1, piece.x1, piece.y1),
+                    pymupdf.Rect(piece.x0, overlap.y0, overlap.x0, overlap.y1),
+                    pymupdf.Rect(overlap.x1, overlap.y0, piece.x1, overlap.y1)) if not area.is_empty)
+            pieces = remaining
+        if not pieces:
+            return None
+        area = max(pieces, key=lambda p: p.get_area())
+        # Stay clear of shared floating-point box boundaries.
+        inset = min(area.width, area.height, 0.01) / 4
+        redactions.append(area + (inset, inset, -inset, -inset))
+    return redactions
+
+
+def region_requires_raster(page, bbox, *, full_pages=False):
+    """Predict the actual derived input so retry selection can require OCR."""
+    if full_pages:
+        return False
+    rect = pymupdf.Rect(*[c * n / 1000 for c, n in
+                         zip(bbox, (page.rect.width, page.rect.height) * 2)])
+    return bool(page.rotation) or _exterior_text_redactions(page, rect) is None
 
 
 def prepare_regions(source, destination, locations, *, force_ocr=False, dpi=200,
@@ -79,6 +131,10 @@ def prepare_regions(source, destination, locations, *, force_ocr=False, dpi=200,
                 continue
             rect = page.rect if full_pages else requested
             rasterized = force_ocr or (page.rotation != 0 and not full_pages)
+            text_redactions = None
+            if not rasterized and not full_pages:
+                text_redactions = _exterior_text_redactions(page, rect)
+                rasterized = text_redactions is None
             translation = pymupdf.Matrix(1, 0, 0, 1, -rect.x0, -rect.y0)
             detail = dict(source_page=loc["page"], source_rotation=page.rotation,
                           source_rect=list(rect), source_space="displayed PDF points",
@@ -126,7 +182,10 @@ def prepare_regions(source, destination, locations, *, force_ocr=False, dpi=200,
                             area = pymupdf.Rect(bounds)
                             if not area.is_empty:
                                 selected.add_redact_annot(area, fill=False, cross_out=False)
-                        selected.apply_redactions(images=2, graphics=0)
+                        selected.apply_redactions(images=2, graphics=0, text=1)
+                        for area in text_redactions:
+                            selected.add_redact_annot(area, fill=False, cross_out=False)
+                        selected.apply_redactions(images=0, graphics=0, text=0)
                         with pymupdf.open(stream=native.tobytes(garbage=4), filetype="pdf") as cleaned:
                             target.show_pdf_page(target.rect, cleaned, 0, clip=rect)
             pages.append(detail)

@@ -138,6 +138,8 @@ class GoldenScoreTests(unittest.TestCase):
         rep = json.loads((FX / "report.json").read_text(encoding="utf-8"))
         self.assertRegex(rep["generated"], r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}Z$")
         self.assertIn("mineru", rep["versions"])
+        self.assertIsInstance(rep["versions"]["mineru"], str)
+        self.assertRegex(rep["versions"]["mineru"], r"^\d+\.\d+")
         self.assertEqual(set(rep["fixtures"]), {p.stem for p in (FX / "golden").glob("*.md")})
 
 

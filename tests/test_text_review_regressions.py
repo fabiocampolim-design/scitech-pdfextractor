@@ -37,8 +37,8 @@ class ConservativeAccentTests(unittest.TestCase):
 
 class MarkdownBoundaryTests(unittest.TestCase):
     def test_code_does_not_cross_a_blank_line_between_prose_paragraphs(self):
-        source = "Gen`eve.\n\nM¨uller uses $2 x$.\n\nLef`evre.\n"
-        self.assertEqual(process(source)[0], "Genève.\n\nMüller uses $2x$.\n\nLefèvre.\n")
+        source = "Fran¸cois in Gen`eve.\n\nM¨uller uses $2 x$.\n\nLef`evre.\n"
+        self.assertEqual(process(source)[0], "François in Genève.\n\nMüller uses $2x$.\n\nLefèvre.\n")
 
     def test_valid_intraword_and_single_newline_code_remains_literal(self):
         for source in ["Gen`eve M¨uller $2 x$ Lef`evre.\n", "`M¨uller\n$2 x$`\n"]:

@@ -70,8 +70,8 @@ delivered text.
 ### 2.3 The post-processor never guesses
 
 **Decision.** Passes rewrite formula spacing, compose accents that exist as
-precomposed letters, remove lines proven repeated *in the page margins*,
-unescape entities and strip control characters. A lost delimiter
+precomposed letters and unescape entities. Repeated-margin furniture and
+ambiguous control characters are preserved with proposals for review. A lost delimiter
 (`\left. … \right.`) is counted and reported, never replaced.
 
 **Trade-off.** Some defects stay (the `ff` ligature that loses a letter, a
@@ -82,8 +82,8 @@ word.
 **Lesson recorded 2026-09-04.** The furniture pass originally keyed on any
 short text block repeated on two pages. It passed every fixture and deleted
 every "where" before an equation on a real paper. Every pass that removes
-content now needs a false-positive fixture, and the pass is gated on the
-extractor's own label or on the margin position of the block.
+content needs a false-positive fixture. The current furniture pass proposes
+changes only: block labels and geometry do not prove a delivered occurrence.
 
 ### 2.4 Fixtures generated from a single specification
 
@@ -196,12 +196,13 @@ and is documented, not automated (decision pending).
 
 ## 4. Invariants the suite enforces
 
-- Every command-line flag appears in `README.md`, `docs/USER_MANUAL.md` and
-  `AGENTS.md` (`test_docs_guard.py`).
+- Public CLI flags appear in their owning `AGENTS.md` entry and manual
+  section; README coverage checks the selftest pointer (`test_docs_guard.py`).
 - Post-processing never lowers any fixture metric and raises accents on the
   OT1 fixture (`test_postprocess.py`).
 - No fixture metric falls below its floor (`test_fixtures.py`).
-- The installed skill copy is byte-identical to `SKILL.md`; the vendored
-  publication checker is byte-identical to its canonical copy.
+- An optional installed skill copy is byte-identical to `SKILL.md`. The
+  publication checker is compared to the private canonical copy only when
+  that source is available; contributors and CI cannot verify its origin.
 - LICENSE, NOTICE, disclaimer and SPDX headers are present and worded as
   required (`test_license.py`).

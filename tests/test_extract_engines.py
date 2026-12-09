@@ -109,6 +109,26 @@ class EnginesFlagTests(unittest.TestCase):
         self.assertTrue(attempt["ok"])
         self.assertTrue((record_path.parent / attempt["markdown"]).is_file())
 
+    def test_primary_asset_delivery_failure_uses_next_successful_reading(self):
+        import shutil
+        original = shutil.copytree
+        def copytree(source, destination, *args, **kwargs):
+            if Path(source).parent.name == "alpha" and Path(destination).name == "paper_assets":
+                raise OSError("unreadable primary asset")
+            return original(source, destination, *args, **kwargs)
+        setup = "pathlib.Path(sys.argv[1]).with_name('paper_assets').mkdir(); "
+        self.reg.write_text(self.reg.read_text().replace("import sys,pathlib; ", "import sys,pathlib; " + setup, 1))
+        with patch("extract.shutil.copytree", side_effect=copytree):
+            result = extract.main([str(self.pdf), "--out", str(self.out), "--registry", str(self.reg),
+                                   "--engines", "all", "--quiet"])
+        self.assertEqual(result, 0)
+        record_path, = self.out.glob("documents/*/runs/*/run.json")
+        record = json.loads(record_path.read_text())
+        self.assertEqual(record["status"], "succeeded")
+        self.assertEqual(record["engine"], "beta")
+        self.assertEqual([item["ok"] for item in record["engines"]], [False, True])
+        self.assertIn("0.3 eV", (record_path.parent / record["markdown"]).read_text())
+
     def test_comparison_failure_retains_the_successful_readings(self):
         with patch("compare.compare", side_effect=ValueError("invalid diagnostic input")):
             result = extract.main([str(self.pdf), "--out", str(self.out), "--registry", str(self.reg),

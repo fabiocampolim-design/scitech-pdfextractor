@@ -366,7 +366,7 @@ test("Enter edits the selected excerpt and leaves text editing and native contro
   }
 });
 
-test("Ctrl undo uses the physical Z key with a non-Latin keyboard layout", async () => {
+test("Ctrl undo follows the labelled Z on Latin layouts and physical Z on non-Latin layouts", async () => {
   const data = structuredClone(paper);
   data.last_undo = { action: "edit", item: "intro", section: "s1" };
   const page = await browser.newPage();
@@ -380,11 +380,26 @@ test("Ctrl undo uses the physical Z key with a non-Latin keyboard layout", async
     });
     await page.goto(url);
     await page.locator("[data-item-id='intro']").click();
+    for (const key of ["y", "w", ";"]) {
+      await page.evaluate((key) => document.body.dispatchEvent(new KeyboardEvent("keydown", {
+        key, code: "KeyZ", ctrlKey: true, bubbles: true,
+      })), key);
+    }
+    await page.waitForTimeout(100);
+    assert.deepEqual(actions, []);
+    await page.evaluate(() => document.body.dispatchEvent(new KeyboardEvent("keydown", {
+      key: "z", code: "KeyY", ctrlKey: true, bubbles: true,
+    })));
+    await page.waitForTimeout(100);
+    assert.equal(actions.length, 1);
     await page.evaluate(() => document.body.dispatchEvent(new KeyboardEvent("keydown", {
       key: "я", code: "KeyZ", ctrlKey: true, bubbles: true,
     })));
     await page.waitForTimeout(100);
-    assert.deepEqual(actions, [{ action: "undo", item: "intro", section: "s1", revision: 1 }]);
+    assert.deepEqual(actions, [
+      { action: "undo", item: "intro", section: "s1", revision: 1 },
+      { action: "undo", item: "intro", section: "s1", revision: 2 },
+    ]);
   } finally {
     await page.close();
   }

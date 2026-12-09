@@ -66,6 +66,17 @@ jobs:
       # Ubuntu runner AppArmor can prohibit the unprivileged namespaces used
       # by bubblewrap. This changes the disposable CI runner, not the worker.
       - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      - run: python -m unittest discover -s tests -p test_isolated_worker.py -v
-      - run: python -m unittest discover -s tests -p test_roundtrip.py -v
+      - name: Run compiler checks without optional skips
+        run: |
+          python - <<'PY'
+          import sys
+          import unittest
+          suite = unittest.TestSuite()
+          for pattern in ('test_isolated_worker.py', 'test_roundtrip.py', 'test_second_review_worker.py', 'test_roundtrip_interrupts.py'):
+              suite.addTests(unittest.defaultTestLoader.discover('tests', pattern=pattern))
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          if result.skipped:
+              print('Compiler job requires every check to execute:', result.skipped, file=sys.stderr)
+          sys.exit(not result.wasSuccessful() or bool(result.skipped))
+          PY
       - run: python tests/fixtures/build_fixtures.py --check

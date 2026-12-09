@@ -50,7 +50,7 @@ the absolute model path:
 Copy `engines.toml` to `~/.config/pdfextractor/engines.toml` (or the
 `pdfextractor` directory under an absolute `XDG_CONFIG_HOME`). The shipped
 file has an example `[python]` table. Set its `pdfextract` interpreter to
-the new MinerU environment. Under MinerU's `[engines.environment]`, before
+the new MinerU environment. Add an `[engines.environment]` table to the MinerU entry, before
 its benchmark table, set:
 
 ```toml
@@ -58,6 +58,13 @@ MINERU_MODEL_SOURCE = "local"
 MINERU_TOOLS_CONFIG_JSON = "/absolute/durable/data/mineru.json"
 CUDA_VISIBLE_DEVICES = ""
 ```
+
+A relative `MINERU_TOOLS_CONFIG_JSON` is resolved against the effective user
+home, matching MinerU. Prefer an absolute path. For an inherited variable
+outside the recognized vendor/runtime settings, list its name in the engine's
+`identity_environment` array; saved identities hash the value. Marker health
+checks bypass HTTP proxies and verify ownership of the local listener through
+Linux `/proc` before sending extraction requests.
 
 Quick can share this environment. To configure a registered MinerU language,
 retry count or omitted block output, append the adapter's `--lang LANGUAGE`,

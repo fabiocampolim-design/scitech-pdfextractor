@@ -20,8 +20,8 @@ from urllib.parse import quote, unquote, urlsplit, urlunsplit
 
 from engines import (DEFAULT_TIMEOUT, RunResult, _engine_environment, _values, effective_configuration,
                      engine_definition, has_markdown_content, render_template, run_engine)
-from review_figures import definitions, images
-from postprocess import HTML_ATTRIBUTE
+from review_figures import TOKEN as FIGURE_TOKEN, definitions, images
+from postprocess import HTML_ATTRIBUTE, _destination_end
 
 SCHEMA = 1
 ROOT = Path(__file__).resolve().parents[1]
@@ -40,6 +40,13 @@ def runtime_identity(interpreter, environment=None):
         # The engine can still report its own availability; unverifiable runtimes
         # never qualify for reuse.
         return None
+
+
+def launcher_pdf_identity():
+    """The launcher, as well as the engine, determines sliced PDF bytes."""
+    import pymupdf
+
+    return dict(pymupdf=pymupdf.VersionBind, mupdf=pymupdf.VersionFitz)
 
 
 def extraction_sources():
@@ -115,7 +122,7 @@ def digest_file(path):
 
 
 def config_for(args, engine, reg, multi, direct_binary=None):
-    settings = {"schema": SCHEMA}
+    settings = {"schema": SCHEMA, "source_pdf_runtime": launcher_pdf_identity()}
     if multi:
         settings.update(mode="registry", engine=engine_definition(engine), paths=reg.paths,
                         interpreter=str(reg.env_python(engine.env)))
@@ -133,7 +140,7 @@ def config_for(args, engine, reg, multi, direct_binary=None):
     settings["interpreter_sha256"] = digest_file(interpreter) if interpreter.is_file() else None
     settings["runtime"] = runtime_identity(interpreter, environment)
     settings.update(effective_configuration(environment, configured,
-                                            engine.environment if multi else ()))
+                                            (*engine.environment, *engine.identity_environment) if multi else ()))
     settings["extraction_sources"] = extraction_sources()
     # Changing a direct executable at the same path must not reuse old output.
     if direct_binary:
@@ -192,21 +199,34 @@ def materialize_native_links(folder):
         path.write_bytes(data)
 
 
-def local_image(folder, base, url):
+def local_image(folder, base, url, warnings=None):
     uri = urlsplit(url)
     if uri.scheme or uri.netloc:
         if uri.scheme == "file":
             raise ValueError("Local image URLs must belong to the part")
+        return None
+    if not uri.path:
+        if warnings is not None:
+            warnings.append(dict(url=url, reason="Image placeholder has no packaged file"))
         return None
     source = base / unquote(uri.path)
     try:
         relative = source.resolve().relative_to(folder.resolve()).as_posix()
     except ValueError as exc:
         raise ValueError("Image path escapes the part engine directory") from exc
+    for candidate in (source, *source.parents):
+        if candidate == folder:
+            break
+        if candidate.is_symlink():
+            raise ValueError("Part cache image paths cannot be symlinks")
+    if not source.exists():
+        if warnings is not None:
+            warnings.append(dict(url=url, reason="Image file is missing from the part"))
+        return None
     return contained_file(folder, relative)
 
 
-def read_blocks(folder, record, length):
+def read_blocks(folder, record, length, warnings=None):
     if record.get("sidecar") is None:
         return None
     path = contained_file(folder, record["sidecar"])
@@ -222,8 +242,29 @@ def read_blocks(folder, record, length):
         if block.get("img_path"):
             if not isinstance(block["img_path"], str):
                 raise ValueError("A block image path must be a string")
-            local_image(folder, path.parent, block["img_path"])
+            local_image(folder, path.parent, block["img_path"], warnings)
     return blocks
+
+
+def usable_part_content(folder, markdown, text):
+    """Unresolved figure syntax alone cannot supply a whole-book reading."""
+    ignored = []
+    for image in images(text, definitions([text])):
+        available = False
+        for url in (image.url, *image.other_sources):
+            uri = urlsplit(url)
+            if uri.scheme or uri.netloc or local_image(folder, markdown.parent, url) is not None:
+                available = True
+        if not available:
+            ignored.append((image.start, image.end))
+    for match in FIGURE_TOKEN.finditer(text):
+        if match["label"]:
+            end = _destination_end(text, match.end())
+            stop = text.find("\n", end)
+            ignored.append((match.start(), len(text) if stop < 0 else stop))
+    for start, end in sorted(ignored, reverse=True):
+        text = text[:start] + text[end:]
+    return has_markdown_content(text)
 
 
 def verify_checkpoint(folder, source_hash, pages, config_hash):
@@ -244,12 +285,18 @@ def verify_checkpoint(folder, source_hash, pages, config_hash):
         raise ValueError("Part artifacts changed or are incomplete")
     md = contained_file(folder, record.get("markdown"))
     text = md.read_text(encoding="utf-8")
-    if not has_markdown_content(text):
+    if not has_markdown_content(text) and not (record.get("empty") is True and
+                                               record.get("producer_kind") == "verified_blank_source"):
         raise ValueError("Empty part Markdown")
+    warnings = []
     for image in images(text, definitions([text])):
         for url in (image.url, *image.other_sources):
-            local_image(folder, md.parent, url)
-    read_blocks(folder, record, pages[1] - pages[0] + 1)
+            local_image(folder, md.parent, url, warnings)
+    read_blocks(folder, record, pages[1] - pages[0] + 1, warnings)
+    if record.get("warnings", []) != warnings:
+        raise ValueError("Part image warnings do not match the retained reading")
+    if record.get("usable", True) != usable_part_content(folder, md, text):
+        raise ValueError("Part usability does not match the retained reading")
     return record
 
 
@@ -284,14 +331,23 @@ def reuse_part(history, destination, source_hash, pages, config_hash, expected_e
     return None
 
 
-def checkpoint(folder, run, pages, settings, config_hash, result):
+def checkpoint(folder, run, pages, settings, config_hash, result, *, blank_source=False):
     materialize_native_links(folder)
     markdown = result.md_path.absolute().relative_to(folder.absolute()).as_posix()
     sidecar = result.sidecar_path.absolute().relative_to(folder.absolute()).as_posix() if result.sidecar_path else None
     record = dict(schema=SCHEMA, status="succeeded", sha256=run.metadata["sha256"], pages=pages,
                   config=settings, config_hash=config_hash, engine=result.engine,
                   producer_run_id=run.metadata["run_id"], markdown=markdown, sidecar=sidecar,
-                  artifacts=inventory(folder))
+                  artifacts=inventory(folder), empty=not has_markdown_content(result.md_path.read_text(encoding="utf-8")),
+                  producer_kind="verified_blank_source" if blank_source else "engine")
+    warnings = []
+    text = result.md_path.read_text(encoding="utf-8")
+    for image in images(text, definitions([text])):
+        for url in (image.url, *image.other_sources):
+            local_image(folder, result.md_path.parent, url, warnings)
+    read_blocks(folder, record, pages[1] - pages[0] + 1, warnings)
+    record["warnings"] = warnings
+    record["usable"] = usable_part_content(folder, result.md_path, text)
     temporary = folder / "part.tmp"
     temporary.write_text(json.dumps(record, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     temporary.replace(folder / "part.json")
@@ -355,6 +411,8 @@ def rebase_markdown(text, source, destination, folder, assets):
             replacement = rebase_html(text[image.start:image.end], source, destination, folder, assets)
         else:
             url = rebase_url(image.url, source, destination, folder, assets)
+            if url == image.url:
+                continue
             replacement = image.with_file(text, url)
         text = text[:image.start] + replacement + text[image.end:]
     return text
@@ -401,6 +459,23 @@ def assemble(run, engine, parts, destination):
     return blocks if has_blocks else None
 
 
+def blank_source_part(pdf):
+    """Require absent content objects and a white render before skipping a part."""
+    import pymupdf
+
+    with pymupdf.open(pdf) as doc:
+        for page in doc:
+            if (page.get_text().strip() or page.get_images(full=True) or page.get_drawings() or
+                    page.first_annot is not None or page.first_widget is not None):
+                return False
+            # Shadings and patterns can paint a plate without appearing in the
+            # text, image or drawing inventories.
+            pix = page.get_pixmap(dpi=72, colorspace=pymupdf.csGRAY, alpha=False)
+            if not pix.is_unicolor or pix.samples[:1] != b"\xff":
+                return False
+        return True
+
+
 def extract_book(run, args, selection, reg, multi, direct_runner, direct_binary=None):
     """Return (primary engine, aggregate RunResults, note), checkpointing each success."""
     import pymupdf
@@ -419,20 +494,29 @@ def extract_book(run, args, selection, reg, multi, direct_runner, direct_binary=
         book["parts"].append(part)
         run.save(book=book)
         pdf = part_dir / "part.pdf"
+        blank_source = None
         for slot, engine, settings, config_hash in configured:
             folder = part_dir / slot
             saved = reuse_part(history, folder, run.metadata["sha256"], pages, config_hash,
                                engine.key if multi else ("quick" if args.quick else "mineru")) if (
                 args.resume and settings["runtime"] is not None and
                 all(value is not None for value in settings["configuration_files"].values())) else None
+            reused = saved is not None
             elapsed, note = 0.0, "verified part reuse" if saved else ""
             if saved is None:
                 if not pdf.exists():
                     with pymupdf.open(run.pdf) as source, pymupdf.open() as excerpt:
                         excerpt.insert_pdf(source, from_page=start - 1, to_page=end - 1)
                         excerpt.save(pdf)
+                if blank_source is None:
+                    blank_source = blank_source_part(pdf)
                 folder.mkdir()
-                if multi:
+                if blank_source:
+                    md = folder / "part.md"
+                    md.write_text("", encoding="utf-8")
+                    result = RunResult(engine.key if multi else ("quick" if args.quick else "mineru"),
+                                       True, 0.0, md, "verified blank source pages; no engine extraction needed")
+                elif multi:
                     result = run_engine(engine, pdf, folder, reg, timeout=getattr(args, "timeout", DEFAULT_TIMEOUT))
                 else:
                     t0 = time.monotonic()
@@ -446,29 +530,49 @@ def extract_book(run, args, selection, reg, multi, direct_runner, direct_binary=
                                        folder / "part.md" if direct.ok else None, direct.note,
                                        sidecar if sidecar.is_file() else None)
                 elapsed, note = result.elapsed, result.note
+                if not result.ok and result.note == "empty or comment-only Markdown":
+                    note += "; source pages contain content; no usable reading was delivered"
                 if result.ok and result.md_path:
                     try:
-                        saved = checkpoint(folder, run, pages, settings, config_hash, result)
+                        saved = checkpoint(folder, run, pages, settings, config_hash, result,
+                                           blank_source=blank_source)
                     except (OSError, ValueError, UnicodeError) as exc:
                         note = f"Part evidence is unusable: {exc}"
             evidence = dict(engine=saved["engine"] if saved else (engine.key if engine else result.engine),
                             ok=saved is not None, note=note, elapsed=elapsed,
                             directory=folder.relative_to(run.directory).as_posix(),
-                            reused=note == "verified part reuse")
+                            reused=reused)
             if saved:
-                evidence.update(producer_run_id=saved["producer_run_id"], checkpoint=saved)
+                evidence.update(producer_run_id=saved["producer_run_id"], checkpoint=saved,
+                                empty=saved.get("empty", False), producer_kind=saved.get("producer_kind", "engine"),
+                                warnings=saved.get("warnings", []))
+                if saved.get("warnings"):
+                    evidence["note"] += f"; {len(saved['warnings'])} image packaging warning(s)"
             part["engines"][slot] = evidence
             run.save(book=book)
     complete = None
     for part in book["parts"]:
         engines = [e["engine"] for e in part["engines"].values() if e["ok"]]
         complete = engines if complete is None else [e for e in complete if e in engines]
+    empty_engines = [key for key in complete if not any(
+        e["ok"] and e["engine"] == key and e["checkpoint"].get("usable", True)
+        for p in book["parts"] for e in p["engines"].values())]
+    complete = [key for key in complete if key not in empty_engines]
     all_keys = list(dict.fromkeys(e["engine"] for p in book["parts"] for e in p["engines"].values()))
     records = [RunResult(key, key in complete,
                          sum(e["elapsed"] for p in book["parts"] for e in p["engines"].values() if e["engine"] == key),
                          None, "complete" if key in complete else "one or more parts failed") for key in all_keys]
     if not complete:
-        return None, records, "No engine succeeded for every page part"
+        if empty_engines:
+            return None, records, "No usable whole-book reading: completed parts are empty or contain only unresolved image placeholders"
+        producers = []
+        if not multi:
+            producers = [f"pages {p['pages'][0]}-{p['pages'][1]}: {e['engine']}"
+                         for p in book["parts"] for e in p["engines"].values() if e["ok"]]
+        note = "No engine succeeded for every page part"
+        if len({e["engine"] for p in book["parts"] for e in p["engines"].values() if e["ok"]}) > 1 and producers:
+            note += "; mixed part producers (" + "; ".join(producers) + "). Use --resume to retry fallback parts with the primary engine"
+        return None, records, note
     primary = complete[0]
     primary_blocks = assemble(run, primary, book["parts"], run.directory / (run.pdf.stem + ".md"))
     mds = {}
@@ -478,6 +582,10 @@ def extract_book(run, args, selection, reg, multi, direct_runner, direct_binary=
         mds[key] = destination.read_text(encoding="utf-8")
         next(r for r in records if r.engine == key).md_path = destination
     note = f"{len(ranges)} page parts; complete engines: {', '.join(complete)}"
+    warnings = sum(len(e.get("warnings", [])) for p in book["parts"]
+                   for e in p["engines"].values() if e["ok"] and e["engine"] in complete)
+    if warnings:
+        note += f"; {warnings} image packaging warning(s); inspect part checkpoints"
     if len(complete) > 1:
         from compare import compare, render_report
 

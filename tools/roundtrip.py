@@ -31,6 +31,7 @@ import json
 import math
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -66,16 +67,20 @@ def render_latex(latex: str, work: Path, name: str, width: str = "16cm", fonts: 
     work = work.resolve()
     # Every formula gets a fresh writable mount. Earlier untrusted formulas
     # cannot seed a later PDF, and a successful exit cannot accept stale output.
-    work = Path(tempfile.mkdtemp(prefix=f"{name}-", dir=work))
-    tex = work / f"{name}.tex"
-    # the equation number is typeset at the margin, outside the block MinerU
-    # boxes; render the formula alone
-    latex = re.sub(r"\\tag\*?\{[^{}]*\}", "", latex).strip()
-    tex.write_text(STANDALONE % {"latex": latex, "width": width, "fonts": fonts}, encoding="utf-8")
-    proc = run_isolated(["pdflatex", "-no-shell-escape", "-interaction=nonstopmode",
-                         "-halt-on-error", tex.name], work, timeout=60)
-    pdf = work / f"{name}.pdf"
-    return pdf if proc.returncode == 0 and not pdf.is_symlink() and pdf.is_file() else None
+    with tempfile.TemporaryDirectory(prefix=f"{name}-", dir=work) as temporary:
+        job = Path(temporary)
+        tex = job / f"{name}.tex"
+        latex = re.sub(r"\\tag\*?\{[^{}]*\}", "", latex).strip()
+        tex.write_text(STANDALONE % {"latex": latex, "width": width, "fonts": fonts}, encoding="utf-8")
+        proc = run_isolated(["pdflatex", "-no-shell-escape", "-interaction=nonstopmode",
+                             "-halt-on-error", tex.name], job, timeout=60)
+        pdf = job / f"{name}.pdf"
+        if proc.returncode or pdf.is_symlink() or not pdf.is_file():
+            return None
+        # Keep only the measured artifact; discard every compiler-created file.
+        output = work / (job.name + ".pdf")
+        pdf.replace(output)
+        return output
 
 
 def ink_mask(pix) -> "list[list[int]]":
@@ -237,9 +242,13 @@ def _check_formula(doc, item, work, dpi, threshold):
         if out is None:
             continue
         item["compiles"] = True
-        with pymupdf.open(out) as rendered:
-            pix = rendered[0].get_pixmap(dpi=dpi, colorspace=pymupdf.csGRAY)
-        similarity = ink_similarity(crop, ink_mask(pix))
+        try:
+            with pymupdf.open(out) as rendered:
+                pix = rendered[0].get_pixmap(dpi=dpi, colorspace=pymupdf.csGRAY)
+            similarity = ink_similarity(crop, ink_mask(pix))
+        finally:
+            if out.parent == work:
+                out.unlink(missing_ok=True)
         if item["similarity"] is None or similarity > item["similarity"]:
             item.update(similarity=similarity, font=font)
     if item["similarity"] is None:
@@ -264,15 +273,16 @@ def _measure_items(items, pdf_bytes, work, dpi, threshold, have_tex):
     try:
         import pymupdf
         work.mkdir(parents=True, exist_ok=True)
-        render_dir = Path(tempfile.mkdtemp(prefix="elements-", dir=work))
-        with pymupdf.open(stream=pdf_bytes, filetype="pdf") as doc:
-            for item in pending:
-                try:
-                    _check_formula(doc, item, render_dir, dpi, threshold)
-                except IsolationUnavailable as exc:
-                    item.update(status="unavailable", compiles=None, flag=None, error=str(exc))
-                except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired, pymupdf.mupdf.FzErrorBase) as exc:
-                    item.update(status="failed", flag=True, error=str(exc))
+        with tempfile.TemporaryDirectory(prefix="elements-", dir=work) as temporary:
+            render_dir = Path(temporary)
+            with pymupdf.open(stream=pdf_bytes, filetype="pdf") as doc:
+                for item in pending:
+                    try:
+                        _check_formula(doc, item, render_dir, dpi, threshold)
+                    except IsolationUnavailable as exc:
+                        item.update(status="unavailable", compiles=None, flag=None, error=str(exc))
+                    except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired, pymupdf.mupdf.FzErrorBase) as exc:
+                        item.update(status="failed", flag=True, error=str(exc))
     except ImportError as exc:
         for item in pending:
             if not item["error"] and item["status"] == "unavailable":
@@ -385,26 +395,28 @@ def check_document(pdf: Path, md: Path, work: Path) -> dict:
         import pymupdf
         native_errors = (pymupdf.mupdf.FzErrorBase,)
         work.mkdir(parents=True, exist_ok=True)
-        render_dir = Path(tempfile.mkdtemp(prefix="document-", dir=work))
-        for image in reversed(list(images(text, definitions([text])))):
-            text = text[:image.start] + text[image.end:]
-        text = re.sub(r"<!--.*?-->", "", text, flags=re.DOTALL)
-        clean = render_dir / "roundtrip.md"
-        clean.write_text(text, encoding="utf-8")
-        out_pdf = render_dir / "roundtrip.pdf"
-        proc = run_isolated([rep["pandoc"], clean.name, "-o", out_pdf.name, "--pdf-engine=xelatex",
-                             "--pdf-engine-opt=-no-shell-escape", "-V", "geometry:margin=2cm",
-                             "-V", "pagestyle:empty",
-                             "--from", "markdown+tex_math_dollars+raw_html"],
-                            render_dir, timeout=300, executables=[rep["xelatex"]])
-        if proc.returncode != 0 or out_pdf.is_symlink() or not out_pdf.is_file():
-            rep["error"] = (proc.stderr or proc.stdout or "pandoc produced no regular PDF")[-2000:]
-            return rep
-        with pymupdf.open(out_pdf) as document:
-            back = "\n".join(p.get_text() for p in document)
-        rep["compiled"] = True
-        with pymupdf.open(stream=pdf_bytes, filetype="pdf") as original:
-            orig = "\n".join(p.get_text() for p in original)
+        with tempfile.TemporaryDirectory(prefix="document-", dir=work) as temporary:
+            render_dir = Path(temporary)
+            for image in reversed(list(images(text, definitions([text])))):
+                text = text[:image.start] + text[image.end:]
+            text = re.sub(r"<!--.*?-->", "", text, flags=re.DOTALL)
+            clean = render_dir / "roundtrip.md"
+            clean.write_text(text, encoding="utf-8")
+            out_pdf = render_dir / "roundtrip.pdf"
+            (render_dir / "no-page-numbers.tex").write_text(r"\pagenumbering{gobble}", encoding="utf-8")
+            proc = run_isolated([rep["pandoc"], clean.name, "-o", out_pdf.name, "--pdf-engine=xelatex",
+                                 "--pdf-engine-opt=-no-shell-escape", "-V", "geometry:margin=2cm",
+                                 "-V", "pagestyle:empty", "--include-in-header=no-page-numbers.tex",
+                                 "--from", "markdown+tex_math_dollars+raw_html"],
+                                render_dir, timeout=300, executables=[rep["xelatex"]])
+            if proc.returncode != 0 or out_pdf.is_symlink() or not out_pdf.is_file():
+                rep["error"] = (proc.stderr or proc.stdout or "pandoc produced no regular PDF")[-2000:]
+                return rep
+            with pymupdf.open(out_pdf) as document:
+                back = "\n".join(p.get_text() for p in document)
+            rep["compiled"] = True
+            with pymupdf.open(stream=pdf_bytes, filetype="pdf") as original:
+                orig = "\n".join(p.get_text() for p in original)
     except (ImportError, IsolationUnavailable) as exc:
         rep.update(status="unavailable", error=str(exc))
         return rep
@@ -426,6 +438,21 @@ def check_document(pdf: Path, md: Path, work: Path) -> dict:
 
 
 def main() -> int:
+    def interrupted(_signum, _frame):
+        raise KeyboardInterrupt
+    previous = {getattr(signal, name): signal.signal(getattr(signal, name), interrupted)
+                for name in ("SIGTERM", "SIGHUP") if hasattr(signal, name)}
+    try:
+        return _main()
+    except KeyboardInterrupt:
+        print("Round-trip interrupted.", file=sys.stderr)
+        return 130
+    finally:
+        for sig, handler in previous.items():
+            signal.signal(sig, handler)
+
+
+def _main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     e = sub.add_parser("elements", help="crop-vs-render check of every formula block")
@@ -448,19 +475,20 @@ def main() -> int:
             _validate_element_settings(args.dpi, args.threshold)
         except ValueError as exc:
             ap.error(str(exc))
-    work = args.work or Path(tempfile.mkdtemp(prefix="pdfx_roundtrip_"))
-    if args.cmd == "elements":
-        rep = check_elements(args.pdf, args.content_list, work, args.dpi, args.threshold, md=args.md)
-        print(f"{rep['status']}: compared {rep['n_checked']} formulas, {rep['n_flagged']} flagged, "
-              f"{rep['n_unavailable']} unavailable ({args.md or args.content_list})")
-        for it in rep["items"]:
-            mark = "flagged" if it["status"] == "completed" and it["flag"] else it["status"]
-            print(f"  {mark} page={it['page']} block={it['index']} sim={it['similarity']} "
-                  f"compiles={it['compiles']}  {it['latex'][:56]}")
-    else:
-        rep = check_document(args.pdf, args.md, work)
-        print(f"{rep['status']}: {args.md} compiled={rep['compiled']} "
-              f"word_recall={rep['word_recall']} number_recall={rep['number_recall']}")
+    with tempfile.TemporaryDirectory(prefix="pdfx_roundtrip_") as temporary:
+        work = args.work or Path(temporary)
+        if args.cmd == "elements":
+            rep = check_elements(args.pdf, args.content_list, work, args.dpi, args.threshold, md=args.md)
+            print(f"{rep['status']}: compared {rep['n_checked']} formulas, {rep['n_flagged']} flagged, "
+                  f"{rep['n_unavailable']} unavailable ({args.md or args.content_list})")
+            for it in rep["items"]:
+                mark = "flagged" if it["status"] == "completed" and it["flag"] else it["status"]
+                print(f"  {mark} page={it['page']} block={it['index']} sim={it['similarity']} "
+                      f"compiles={it['compiles']}  {it['latex'][:56]}")
+        else:
+            rep = check_document(args.pdf, args.md, work)
+            print(f"{rep['status']}: {args.md} compiled={rep['compiled']} "
+                  f"word_recall={rep['word_recall']} number_recall={rep['number_recall']}")
     if rep["error"]:
         print(rep["error"][-600:])
     if args.out:

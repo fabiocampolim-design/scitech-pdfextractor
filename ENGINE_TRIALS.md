@@ -1,6 +1,8 @@
 # Linux engine trials for scientific PDFs
 
-1 December 2026 · Recovered PDFEXTRACT 0.10.0, commit `ec81ee0`
+Historical private-development snapshot: 1 December 2026 · recovered version
+0.10.0, commit `ec81ee0`. Commit IDs in this record refer to that private
+history, rather than the public release history.
 
 All four engines ran locally on the same five inputs. These comprised a native formula page, its image-only copy, a page with three tables, a two-column page with a figure, and a controlled plot. Marker required a different launch command. Quick returned an empty result on the scan. The evidence bundle contains the five input PDFs, expected content, delivered Markdown, available figures, per-engine measurements, and the three specialist trials. [Download trial evidence](ENGINE_TRIAL_EVIDENCE.zip)
 

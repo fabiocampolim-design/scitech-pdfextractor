@@ -25,6 +25,7 @@ import json
 import math
 import os
 import re
+import select
 import shutil
 import signal
 import subprocess
@@ -38,6 +39,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_REGISTRY = ROOT / "engines.toml"
 DEFAULT_TIMEOUT = 3600.0
+
+
+def inherited_timeout():
+    """A managed adapter inherits the selected limit, including custom registries."""
+    return validate_timeout(float(os.environ.get("_PDFEXTRACT_TIMEOUT_SECONDS", DEFAULT_TIMEOUT)))
 
 
 class ArgumentParser(argparse.ArgumentParser):
@@ -85,6 +91,7 @@ class Engine:
     notes: str = ""
     benchmark: dict = field(default_factory=dict)
     environment: dict = field(default_factory=dict)   # extra environment variables for the run
+    identity_environment: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -135,11 +142,14 @@ def load_registry(path: Path | None = None, python_override: dict | None = None)
         if e["key"] in keys:
             raise ValueError(f"{label}: duplicate engine key {e['key']!r}")
         keys.add(e["key"])
-        for name in ("command", "probe", "requires"):
+        for name in ("command", "probe", "requires", "identity_environment"):
             value = e.get(name, [])
             if (not isinstance(value, list) or any(not isinstance(item, str) or not item for item in value)
                     or (name == "command" and not value)):
                 raise ValueError(f"{label}: {name} must be an array of nonempty strings")
+        if any(not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name)
+               for name in e.get("identity_environment", [])):
+            raise ValueError(f"{label}: identity_environment must contain environment variable names")
         for name in ("default", "ocr", "formulas"):
             if name in e and type(e[name]) is not bool:
                 raise ValueError(f"{label}: {name} must be a boolean")
@@ -165,7 +175,8 @@ def load_registry(path: Path | None = None, python_override: dict | None = None)
             formulas=bool(e.get("formulas", True)),
             gpu_gb=float(e.get("gpu_gb", 0)), gpu_optional_gb=float(e.get("gpu_optional_gb", 0)),
             licence=e.get("licence", ""), notes=e.get("notes", ""), benchmark=dict(e.get("benchmark", {})),
-            environment={k: str(v) for k, v in e.get("environment", {}).items()}))
+            environment={k: str(v) for k, v in e.get("environment", {}).items()},
+            identity_environment=list(e.get("identity_environment", []))))
     if not engines:
         raise ValueError(f"{path}: no [[engines]] entries")
     if sum(1 for e in engines if e.default) != 1:
@@ -219,14 +230,21 @@ def effective_configuration(environment: dict, configured_values=(), extra_names
     prefixes = ("MINERU_", "CUDA_", "HF_", "HUGGINGFACE_", "TORCH_", "DOCLING_",
                 "SURYA_", "MARKER_", "LLAMA_", "OMP_", "MKL_", "OPENBLAS_", "TOKENIZERS_",
                 "FAST_LAYOUT_", "FAST_ORDER_", "OCR_ERROR_", "DETECTOR_", "NUMEXPR_",
-                "TRANSFORMERS_", "MODELSCOPE_")
+                "TRANSFORMERS_", "MODELSCOPE_", "NVIDIA_", "PYTORCH_", "LD_", "LC_",
+                "OPENAI_", "ANTHROPIC_", "AZURE_", "API_", "GOOGLE_", "GEMINI_")
     names = set(extra_names) | {"HOME", "PATH", "PYTHONPATH", "PYTHONHOME", "CONDA_PREFIX",
-                                "VIRTUAL_ENV", "XDG_CACHE_HOME", "XDG_CONFIG_HOME", "MODEL_CACHE_DIR"}
+                                "VIRTUAL_ENV", "XDG_CACHE_HOME", "XDG_CONFIG_HOME", "MODEL_CACHE_DIR",
+                                "LANG", "LANGUAGE", "http_proxy", "https_proxy", "all_proxy", "no_proxy",
+                                "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY"}
     names.update(name for name in environment if name.startswith(prefixes))
     selected = {name: environment.get(name) for name in sorted(names)}
     candidates = [*configured_values, *selected.values()]
     home = environment.get("HOME") or str(Path.home())
-    candidates.append(environment.get("MINERU_TOOLS_CONFIG_JSON") or str(Path(home) / "mineru.json"))
+    mineru_config_value = environment.get("MINERU_TOOLS_CONFIG_JSON") or "mineru.json"
+    mineru_config = Path(home) / mineru_config_value[2:] if mineru_config_value.startswith("~/") else Path(mineru_config_value)
+    if not mineru_config.is_absolute():
+        mineru_config = Path(home) / mineru_config
+    candidates.append(str(mineru_config))
     files = {}
     for value in candidates:
         if not isinstance(value, str) or not value or "\0" in value:
@@ -286,6 +304,16 @@ def availability(engine: Engine, reg: Registry, timeout=120) -> tuple[bool, str]
     executable = render_template(engine.command[0], values)
     if not shutil.which(executable, path=environment["PATH"]):
         return False, f"command executable not found or not executable: {executable}"
+    for argument in engine.command[1:]:
+        # Inputs and outputs do not exist at availability time. Static launcher
+        # and installed entry-point paths must exist before claiming availability.
+        if argument.startswith(("{root}/", "{python_bin}/")) and not any(
+                placeholder in argument for placeholder in ("{pdf}", "{out}", "{stem}")):
+            path = Path(render_template(argument, values))
+            if not path.is_file():
+                return False, f"command path is missing: {path}"
+            if argument.startswith("{python_bin}/") and not os.access(path, os.X_OK):
+                return False, f"command executable is not executable: {path}"
     if engine.probe:
         if engine.key not in reg._probe_cache:
             cmd = [render_template(c, values) for c in engine.probe]
@@ -352,26 +380,96 @@ def _file_version(path: Path):
     return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
 
 
+def _process_tree(pid):
+    """Snapshot Linux descendants, including children with independent sessions.
+
+    Start times protect a later cleanup from a PID that has been reused.
+    """
+    found = {}
+    pending = [pid]
+    while pending:
+        current = pending.pop()
+        try:
+            status = Path(f"/proc/{current}/stat").read_text().rsplit(")", 1)[1].split()
+            found[current] = status[19]
+            for thread in Path(f"/proc/{current}/task").iterdir():
+                pending.extend(int(child) for child in (thread / "children").read_text().split()
+                               if int(child) not in found)
+        except (OSError, ValueError, IndexError):
+            continue
+    return found
+
+
+def _signal_processes(processes, signum):
+    for pid, started in reversed(list(processes.items())):
+        try:
+            current = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[19]
+            if current == started:
+                os.kill(pid, signum)
+        except (OSError, ValueError, IndexError):
+            pass
+
+
+def _kill_process_tree(proc, observed=None):
+    # Freeze the launcher before collecting descendants so it cannot fork
+    # another worker between the snapshot and termination. Retain descendants
+    # observed before graceful termination even if their parent exited first.
+    descendants = dict(observed or _process_tree(proc.pid))
+    if proc.pid in descendants:
+        _signal_processes({proc.pid: descendants[proc.pid]}, signal.SIGSTOP)
+    descendants.update(_process_tree(proc.pid))
+    _signal_processes(descendants, signal.SIGKILL)
+    if proc.poll() is None:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    proc.wait()
+
+
 def _run_command(cmd: list[str], log, env: dict, timeout: float | None) -> int:
     if timeout is None or sys.platform != "linux":
         return subprocess.run(cmd, stdout=log, stderr=subprocess.STDOUT, env=env, timeout=timeout).returncode
-    # Place the launcher and its backend workers in their own process group.
-    # Keep the launcher as our child until the whole group has been signalled.
-    nested = env.get("_PDFEXTRACT_MANAGED_ENGINE") == "1"
-    environment = {**env, "_PDFEXTRACT_MANAGED_ENGINE": "1"}
-    with subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT, env=environment,
-                          start_new_session=not nested) as proc:
+    # Every nested attempt owns a separate session. Killing a nested timeout
+    # must leave its adapter alive to report the failure and perform retries.
+    inherited_fd = env.get("_PDFEXTRACT_ATTEMPT_FD")
+    if inherited_fd:
         try:
-            return proc.wait(timeout=timeout)
-        except BaseException:
+            os.write(int(inherited_fd), b"attempt\n")
+        except (OSError, ValueError):
+            pass
+    reader, writer = os.pipe()
+    environment = {**env, "_PDFEXTRACT_TIMEOUT_SECONDS": str(timeout),
+                   "_PDFEXTRACT_ATTEMPT_FD": str(writer)}
+    try:
+        with subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT, env=environment,
+                              start_new_session=True, pass_fds=(writer,)) as proc:
+            os.close(writer)
+            writer = None
+            deadline = time.monotonic() + timeout
             try:
-                if nested:
-                    log.write(f"Nested engine interrupted or timed out after {timeout} s\n")
-                    log.flush()
-                os.killpg(os.getpgrp() if nested else proc.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-            raise
+                while proc.poll() is None:
+                    if select.select([reader], [], [], 0)[0]:
+                        messages = os.read(reader, 4096)
+                        if messages:
+                            # A nested built-in attempt gets a fresh budget;
+                            # allow its bounded cleanup and result publication.
+                            deadline = time.monotonic() + timeout + 1
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        raise subprocess.TimeoutExpired(cmd, timeout)
+                    try:
+                        return proc.wait(timeout=min(remaining, 0.05))
+                    except subprocess.TimeoutExpired:
+                        continue
+                return proc.returncode
+            except BaseException:
+                _kill_process_tree(proc)
+                raise
+    finally:
+        os.close(reader)
+        if writer is not None:
+            os.close(writer)
 
 
 def run_engine(engine: Engine, pdf: Path, out_dir: Path, reg: Registry, timeout: float | None = DEFAULT_TIMEOUT,

@@ -23,7 +23,7 @@ that must NOT appear in the extraction), font_encoding ("OT1" default, "T1").
 ACCENTS = {
     r"\'a": "á", r"\'e": "é", r"\'i": "í", r"\'o": "ó", r"\'u": "ú", r"\'c": "ć",
     r"\`e": "è", r"\`a": "à", r'\"o': "ö", r'\"u': "ü", r'\"a': "ä", r'\"e': "ë",
-    r"\~n": "ñ", r"\^o": "ô", r"\^e": "ê", r"\c{c}": "ç", r"\v{s}": "š", r"\AA{}": "Å",
+    r"\~n": "ñ", r"\~a": "ã", r"\^o": "ô", r"\^e": "ê", r"\c{c}": "ç", r"\v{s}": "š", r"\AA{}": "Å",
     r"\o{}": "ø", r"\ss{}": "ß",
 }
 

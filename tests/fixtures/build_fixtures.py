@@ -179,7 +179,7 @@ def main() -> int:
                              json.dumps(scan_truth, ensure_ascii=False, indent=1) + "\n"))
         if args.check:
             for path, contents in expected:
-                if not path.is_file() or path.read_text(encoding="utf-8") != contents:
+                if not path.is_file() or path.read_bytes() != contents.encode("utf-8"):
                     drift.append(path.name)
             continue
         for path, contents in expected:

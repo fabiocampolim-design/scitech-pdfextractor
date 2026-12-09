@@ -13,8 +13,8 @@ mathematics compare equal:
 The unit is the *token*: a control word (\\alpha), a control symbol (\\,),
 a single letter or digit, or any other single non-space character.
 Whitespace is never a token, so spacing differences vanish by construction.
-This is deliberately conservative: it never rewrites one command into
-another (pmatrix stays pmatrix, array stays array).
+Only standard relation and arrow synonyms are aliased; structural commands
+remain distinct (pmatrix stays pmatrix, array stays array).
 
 For delivery, pretty() keeps the original expression when a formatting
 proposal could change its scientific reading. delivery_format() also returns
@@ -34,6 +34,8 @@ _DELIMS = {r"\left", r"\right", r"\bigl", r"\bigr", r"\Bigl", r"\Bigr", r"\big",
 _RELATIONS = {"=", r"\approx", r"\neq", r"\ne", r"\le", r"\ge", r"\leq", r"\geq", r"\to",
               r"\equiv", r"\sim", r"\simeq", r"\propto", "<", ">", r"\ll", r"\gg", r"\pm", r"\mp"}
 _CW = re.compile(r"\\[A-Za-z]+$")
+_UNIT_COMMANDS = {r"\mathrm", r"\mathsf", r"\mathtt"}
+_ALIASES = {r"\le": r"\leq", r"\ge": r"\geq", r"\ne": r"\neq", r"\to": r"\rightarrow"}
 _TEXT_COMMANDS = {"\\" + name for name in ("text", "textrm", "mbox", "textit", "textbf", "textsf",
                                             "texttt", "textnormal", "operatorname")}
 _SEPARATORS = {r"\quad", r"\qquad", r"\;", r"\:", r"\,", "\\ "}
@@ -43,6 +45,7 @@ def _lex_tokens(s: str, text_spaces: bool = False) -> list[str]:
     """Keep TeX control spaces and meaningful whitespace in text arguments."""
     out = []
     text_groups = []
+    unit_groups = []
     previous_end = 0
     previous = None
     for match in _TOKEN.finditer(s):
@@ -51,12 +54,16 @@ def _lex_tokens(s: str, text_spaces: bool = False) -> list[str]:
             out.append(" ")
         if token == "{":
             text_groups.append(previous in _TEXT_COMMANDS or bool(text_groups and text_groups[-1]))
+            unit_groups.append(previous in _UNIT_COMMANDS or bool(unit_groups and unit_groups[-1]))
         elif token == "}" and text_groups:
             text_groups.pop()
+            unit_groups.pop()
         if token.startswith("\\") and token[1:].isspace():
             token = "\\ "
         if text_spaces and text_groups and text_groups[-1] and token in _SEPARATORS:
             token = " "
+        if text_spaces and unit_groups and unit_groups[-1] and token in _SEPARATORS | {"~"}:
+            token = "\\ "
         out.append(token)
         previous_end = match.end()
         previous = token
@@ -99,46 +106,66 @@ def _match(toks: list[str], i: int) -> int:
 
 
 def _tidy_braces(out: list[str], redundant: bool) -> list[str]:
-    changed = True
-    while changed:
-        changed = False
-        res: list[str] = []
-        j = 0
-        while j < len(out):
-            t = out[j]
-            if t == "{":
-                k = _match(out, j)
-                inner = out[j + 1:k]
-                prev = res[-1] if res else None
-                is_arg = prev in ("_", "^", "}") or (prev is not None and _CW.match(prev))
-                if not inner:
-                    if prev is not None and _CW.match(prev):
-                        # \mathrm{} : an argument, not a stray group. Canonical
-                        # form drops the whole no-op; pretty keeps it compilable.
-                        if redundant:
-                            res.pop()
-                            j = k + 1
-                            changed = True
-                            continue
-                        res.extend(["{", "}"])
-                        j = k + 1
-                        continue
-                    j = k + 1                      # {} -> nothing
-                    changed = True
-                    continue
-                if prev in ("_", "^") and len(inner) == 1 and inner[0] not in ("{", "}"):
-                    res.append(inner[0])           # _{n} -> _n
-                    j = k + 1
-                    changed = True
-                    continue
-                if redundant and not is_arg:       # { \frac{a}{b} } -> \frac{a}{b}
-                    out = out[:j] + inner + out[k + 1:]
-                    changed = True
-                    continue
-            res.append(t)
-            j += 1
-        out = res
-    return out
+    """Normalize balanced groups in one pass, using a rope for deep nesting."""
+    # Each node is (children, wrapped, token_count, last_token). Keeping
+    # children by reference avoids copying every inner group at every depth.
+    root = []
+    current = root
+    stack = []
+
+    def count(node):
+        return 1 if isinstance(node, str) else node[2]
+
+    def last(node):
+        return node if isinstance(node, str) else node[3]
+
+    for index, token in enumerate(out):
+        if token == "{":
+            previous = last(current[-1]) if current else None
+            stack.append((current, previous))
+            current = []
+        elif token == "}" and stack:
+            parent, previous = stack.pop()
+            size = sum(count(node) for node in current)
+            is_arg = previous in ("_", "^", "}") or (previous is not None and _CW.match(previous))
+            following = out[index + 1] if index + 1 < len(out) else ""
+            ambiguous_script = (not redundant and bool(re.match(r"[A-Za-z0-9]", following))
+                                and bool(current and isinstance(current[0], str) and current[0].isalnum()))
+            wrapped = not (redundant and not is_arg and not (following in ("_", "^") and size > 1))
+            if not size:
+                if previous is not None and _CW.match(previous):
+                    if redundant:
+                        parent.pop()
+                    else:
+                        parent.append(([], True, 2, "}"))
+            else:
+                if previous in ("_", "^") and size == 1 and not ambiguous_script:
+                    wrapped = False
+                parent.append((current, wrapped, size + 2 * wrapped,
+                               "}" if wrapped else last(current[-1])))
+            current = parent
+        else:
+            current.append(token)
+    # Malformed groups remain literal; never discard their content.
+    while stack:
+        parent, _ = stack.pop()
+        parent.append((current, False, sum(count(node) for node in current),
+                       last(current[-1]) if current else "{"))
+        parent.insert(len(parent) - 1, "{")
+        current = parent
+    result = []
+    pending = list(reversed(root))
+    while pending:
+        node = pending.pop()
+        if isinstance(node, str):
+            result.append(node)
+        else:
+            children, wrapped, _, _ = node
+            if wrapped:
+                result.append("{")
+                pending.append("}")
+            pending.extend(reversed(children))
+    return result
 
 
 def tokens(s: str, keep_all: bool = False) -> list[str]:
@@ -146,16 +173,21 @@ def tokens(s: str, keep_all: bool = False) -> list[str]:
     redundant braces) unless keep_all, which only removes empty groups and
     single-token argument braces."""
     s = strip_wrappers(s)
+    # Text/unit arguments may print a punctuation apostrophe rather than a
+    # superscript prime. Leave those formulas literal in this optional alias.
+    if not keep_all and not any(command in _TEXT_COMMANDS | _UNIT_COMMANDS
+                                 for command in re.findall(r"\\[A-Za-z]+", s)):
+        s = re.sub(r"(?<=[A-Za-z0-9}\]])'+", lambda m: "^{" + r"\prime" * len(m[0]) + "}", s)
     toks = _lex_tokens(s, text_spaces=not keep_all)
     if keep_all:
         return _tidy_braces(toks, redundant=False)
     out: list[str] = []
     i = 0
     while i < len(toks):
-        t = toks[i]
+        t = _ALIASES.get(toks[i], toks[i])
         if t in _DROP_COMMANDS:
-            if (t in _SEPARATORS and out and out[-1].isdigit()
-                    and i + 1 < len(toks) and toks[i + 1].isdigit()):
+            if (t in _SEPARATORS and out and i + 1 < len(toks)
+                    and ((out[-1].isdigit() and toks[i + 1].isdigit()) or t == "\\ ")):
                 out.append("\\ ")
             i += 1
             continue
@@ -179,7 +211,7 @@ def _join(toks: list[str], spaced: bool) -> str:
     digit is mandatory (\\alpha b), the rest only when `spaced` (readability:
     around relations and top-level binary + -, after commas, before a control
     word that follows a letter/digit/closing bracket)."""
-    out = ""
+    out = []
     depth = 0
     for k, t in enumerate(toks):
         prev = toks[k - 1] if k else None
@@ -204,10 +236,10 @@ def _join(toks: list[str], spaced: bool) -> str:
                 elif t == r"\tag":
                     need = True
         if need:
-            out += " "
-        out += t
+            out.append(" ")
+        out.append(t)
         depth += (t == "{") - (t == "}")
-    return out
+    return "".join(out)
 
 
 def canonical(s: str) -> str:

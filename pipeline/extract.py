@@ -49,6 +49,8 @@ import os
 import platform
 import shlex
 import shutil
+import signal
+from contextlib import contextmanager
 import subprocess
 import sys
 import tempfile
@@ -340,35 +342,52 @@ def run_multi(pdf: Path, out_dir: Path, engines: list, reg, quiet: bool,
                 mds.pop(e.key, None)
         if progress:
             progress(records, None)
-    ref = next((e.key for e in engines if e.key in mds), None)
+    ref = None
+    delivered = [stem + suffix for suffix in (".md", ".blocks.json", ".cleanup.json", ".raw.md",
+                 ".raw.blocks.json", ".middle.json", ".model.json", "_assets")] + ["images"]
+    for candidate in (e.key for e in engines if e.key in mds):
+        ref_run = next(r for r in records if r.engine == candidate)
+        try:
+            assets = ref_run.md_path.parent / f"{stem}_assets"
+            if assets.is_dir():
+                dst = out_dir / f"{stem}_assets"
+                shutil.copytree(assets, dst)
+                if candidate == "mineru":
+                    link_native_images(dst, out_dir / "images")
+            if candidate == "mineru":
+                for suffix in (".cleanup.json", ".raw.md", ".raw.blocks.json", ".middle.json", ".model.json"):
+                    artifact = ref_run.md_path.parent / (stem + suffix)
+                    if artifact.is_file() and artifact.resolve().is_relative_to(ref_run.md_path.parent.resolve()):
+                        shutil.copyfile(artifact, out_dir / artifact.name)
+            if ref_run.sidecar_path:
+                try:
+                    sidecar_blocks = json.loads(ref_run.sidecar_path.read_text(encoding="utf-8"))
+                    if not isinstance(sidecar_blocks, list) or any(not isinstance(block, dict) for block in sidecar_blocks):
+                        raise ValueError("expected a block list")
+                    shutil.copyfile(ref_run.sidecar_path, out_dir / f"{stem}.blocks.json")
+                except (OSError, ValueError, UnicodeError) as exc:
+                    sidecar_blocks = None
+                    ref_run.note += f"; sidecar unavailable: {exc}"
+            copy_markdown(ref_run.md_path, out_dir / f"{stem}.md", copied_assets=f"{stem}_assets")
+        except (OSError, ValueError, UnicodeError) as exc:
+            ref_run.ok, ref_run.note = False, f"Primary delivery failed: {exc}"
+            mds.pop(candidate, None)
+            sidecar_blocks = None
+            for name in delivered:
+                path = out_dir / name
+                if path.is_dir() and not path.is_symlink():
+                    shutil.rmtree(path)
+                else:
+                    path.unlink(missing_ok=True)
+            if progress:
+                progress(records, None)
+            continue
+        ref = candidate
+        if progress:
+            progress(records, ref)
+        break
     if ref is None:
         return records, None
-    ref_run = next(r for r in records if r.engine == ref)
-    copy_markdown(ref_run.md_path, out_dir / f"{stem}.md", copied_assets=f"{stem}_assets")
-    if progress:
-        progress(records, ref)
-    if ref == "mineru":
-        for suffix in (".cleanup.json", ".raw.md", ".raw.blocks.json", ".middle.json", ".model.json"):
-            artifact = ref_run.md_path.parent / (stem + suffix)
-            if artifact.is_file() and artifact.resolve().is_relative_to(ref_run.md_path.parent.resolve()):
-                shutil.copyfile(artifact, out_dir / artifact.name)
-    if ref_run.sidecar_path:
-        try:
-            sidecar_blocks = json.loads(ref_run.sidecar_path.read_text(encoding="utf-8"))
-            if not isinstance(sidecar_blocks, list) or any(not isinstance(block, dict) for block in sidecar_blocks):
-                raise ValueError("expected a block list")
-            shutil.copyfile(ref_run.sidecar_path, out_dir / f"{stem}.blocks.json")
-        except (OSError, ValueError, UnicodeError) as exc:
-            sidecar_blocks = None
-            ref_run.note += f"; sidecar unavailable: {exc}"
-    assets = ref_run.md_path.parent / f"{stem}_assets"
-    if assets.is_dir():
-        dst = out_dir / f"{stem}_assets"
-        if dst.exists():
-            shutil.rmtree(dst)
-        shutil.copytree(assets, dst)
-        if ref == "mineru":
-            link_native_images(dst, out_dir / "images")
     if len(mds) < 2:
         return records, None
     skip = {e.key: {"display"} for e in engines if not e.formulas}
@@ -463,7 +482,29 @@ def extract_to_history(pdf: Path, args, selection, reg, multi: bool, log_path: P
         return result
 
 
+@contextmanager
+def interruption_signals():
+    """Translate terminal hangups and supervisor stops into normal cleanup."""
+    previous = {}
+    def interrupted(signum, _frame):
+        raise KeyboardInterrupt(f"signal {signum}")
+    try:
+        for name in ("SIGTERM", "SIGHUP"):
+            if hasattr(signal, name):
+                sig = getattr(signal, name)
+                previous[sig] = signal.signal(sig, interrupted)
+        yield
+    finally:
+        for sig, handler in previous.items():
+            signal.signal(sig, handler)
+
+
 def main(argv=None) -> int:
+    with interruption_signals():
+        return _main(argv)
+
+
+def _main(argv=None) -> int:
     effective_argv = list(sys.argv[1:] if argv is None else argv)
     parser = build_parser()
     direct_settings = ("lang", "retries", "fallback", "no_blocks", "raw", "verbose")
@@ -563,6 +604,10 @@ def main(argv=None) -> int:
         t0 = time.time()
         try:
             r = extract_to_history(pdf, args, selection, reg, multi, log_path, log_lines)
+        except KeyboardInterrupt:
+            with log_path.open("a", encoding="utf-8") as log:
+                log.write("\n".join(log_lines) + "\noutcome: interrupted\n")
+            raise
         except (OSError, ValueError, ImportError, RuntimeError, subprocess.SubprocessError) as err:
             print(f"{pdf}: {err}", file=sys.stderr)
             r = Result(pdf.stem, "extract", False, time.time() - t0, str(err))
@@ -593,4 +638,8 @@ def main(argv=None) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    try:
+        raise SystemExit(main())
+    except KeyboardInterrupt:
+        print("Extraction interrupted.", file=sys.stderr)
+        raise SystemExit(130)

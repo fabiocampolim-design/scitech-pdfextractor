@@ -407,20 +407,19 @@ class Review:
                     raise ValueError(f"This review already uses {state['engine']} as its reference.")
             changed = not resuming or pending
             if resuming:
+                with (self.work / "retry.lock").open("a+b") as retry_lock:
+                    try:
+                        fcntl.flock(retry_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                        retry_active = False
+                    except BlockingIOError:
+                        retry_active = True
                 for item in self.saved_items(state):
                     if item.get("retry_status") != RETRY_PENDING:
                         continue
-                    owner = item.get("retry_owner")
-                    try:
-                        if type(owner) is not int or owner <= 0:
-                            raise ProcessLookupError
-                        os.kill(owner, 0)
-                    except ProcessLookupError:
+                    if not retry_active:
                         item["retry_status"] = "The previous retry was interrupted. Request another reading."
                         item.pop("retry_batch", None)
                         changed = True
-                    except PermissionError:
-                        pass
                 changed |= self.correct_legacy_sources(state, rec)
                 changed |= self.refresh_crop_checks(state)
             if validation:
@@ -949,6 +948,7 @@ class Review:
                         filter(None, (item["description"], other["description"]))
                     )
                     item["included"] = item.get("included", True) or other.get("included", True)
+                    item["optional"] = bool(item.get("optional") and other.get("optional"))
                     item["needs_decision"] = bool(pending or inclusion_changed)
                     if item["needs_decision"]:
                         item["resolved"] = False
@@ -1176,9 +1176,6 @@ class Review:
                     elif reviewed:
                         raise ValueError("Reviewed Markdown still has a missing figure. Open Export and "
                                          "choose a local image or a description for " + (image.alt or "the figure") + ".")
-            if reviewed:
-                atomic(self.work / f"reviewed-r{st['revision']}.md", data)
-                atomic(self.work / name, data)
             if not zip_assets:
                 return data
             buf = io.BytesIO()
@@ -1233,7 +1230,9 @@ class Review:
             source_signature = [i["id"] for i in section["items"]]
         try:
             results = [self.next_reading(jobs[0], batch, **options)] if wanted else self.section_readings(jobs, batch, **options)
-        except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
+        except Exception as exc:
+            # The engine boundary includes third-party adapters. Every ordinary
+            # failure must finish its pending state; process interrupts propagate.
             results = [(None, None, "Retry failed: " + str(exc), None) for _ in jobs]
         with self.lock():
             st = self.read()
@@ -1347,15 +1346,16 @@ class Review:
 
     def next_reading(self, item, batch, *, force_ocr=False, raster_dpi=200, color_mode="rgb"):
         from book_extract import materialize_native_links
-        from pdf_regions import cached_attempt, prepare_regions, retry_identity, retry_inventory
+        from pdf_regions import cached_attempt, prepare_regions, region_requires_raster, retry_identity, retry_inventory
 
         used = {item["engine"], *item["attempted"]}
         boxes = item["locations"]
         with pymupdf.open(self.pdf) as doc:
             page_ids = [loc["page"] for loc in boxes] or [item["anchor_page"]]
-            # Rotated region inputs are rasterized. Native text elsewhere on
-            # their source page cannot make that derived input suitable for Quick.
-            rasterized = any(doc[n - 1].rotation for n in page_ids) if boxes else False
+            # Both rotated crops and inseparable overlapping glyph boxes need
+            # raster inputs. Native text elsewhere cannot make them suit Quick.
+            rasterized = any(region_requires_raster(doc[loc["page"] - 1], loc["bbox"])
+                             for loc in boxes)
             scan = rasterized or not any(doc[n - 1].get_text().strip() for n in page_ids)
         order = choose_order(item["kind"], scan or force_ocr, self.registry, force_ocr=force_ocr)
         for key in order:

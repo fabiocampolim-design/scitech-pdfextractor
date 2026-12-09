@@ -62,6 +62,10 @@ class RegistryTests(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory(prefix="pdfx_eng_")
         self.addCleanup(temporary.cleanup)
         self.tmp = Path(temporary.name)
+        sockets = tempfile.TemporaryDirectory(prefix="pxs-", dir="/tmp") if sys.platform == "linux" else temporary
+        if sockets is not temporary:
+            self.addCleanup(sockets.cleanup)
+        self.sockets = Path(sockets.name)
         # a fake conda root whose "fake-env" is the running interpreter
         env_dir = self.tmp / "envs" / "fake-env"
         env_dir.mkdir(parents=True)
@@ -133,6 +137,7 @@ class RegistryTests(unittest.TestCase):
 
     def test_relative_xdg_config_home_is_ignored(self):
         with patch.dict(os.environ, XDG_CONFIG_HOME="relative"):
+            os.environ.pop("PDFEXTRACT_REGISTRY", None)
             from engines import registry_path
             with patch("engines.Path.home", return_value=self.tmp):
                 local = self.tmp / ".config/pdfextractor/engines.toml"
@@ -200,6 +205,46 @@ class RegistryTests(unittest.TestCase):
         self.assertFalse(ok)
         self.assertIn("executable", reason)
 
+    def test_availability_checks_static_launcher_paths_after_the_interpreter(self):
+        engine = self.reg.get("alpha")
+        for argument in ("{root}/pipeline/missing_adapter.py", "{python_bin}/missing_entry_point"):
+            with self.subTest(argument=argument):
+                engine.command = ["{python}", argument]
+                ok, reason = availability(engine, self.reg)
+                self.assertFalse(ok)
+                self.assertIn("missing", reason)
+
+    def test_inherited_timeout_reaches_custom_adapter_commands(self):
+        engine = self.reg.get("alpha")
+        code = "import os,pathlib,sys; pathlib.Path(sys.argv[1]).write_text(os.environ['_PDFEXTRACT_TIMEOUT_SECONDS'])"
+        engine.command = ["{python}", "-c", code, "{out}/{stem}.md"]
+        result = run_engine(engine, self.tmp / "paper.pdf", self.tmp / "out", self.reg, timeout=7200)
+        self.assertTrue(result.ok, result.note)
+        self.assertEqual(float(result.md_path.read_text()), 7200)
+
+    def test_relative_mineru_config_fingerprints_home_file_and_declared_variables(self):
+        from engines import effective_configuration
+        config = self.tmp / "config.json"
+        config.write_text("first")
+        environment = {"HOME": str(self.tmp), "MINERU_TOOLS_CONFIG_JSON": "config.json",
+                       "NVIDIA_VISIBLE_DEVICES": "all", "LD_LIBRARY_PATH": "/runtime", "LANG": "en_US.UTF-8"}
+        first = effective_configuration(environment)
+        config.write_text("second")
+        second = effective_configuration(environment)
+        self.assertNotEqual(first, second)
+        for name in ("NVIDIA_VISIBLE_DEVICES", "LD_LIBRARY_PATH", "LANG"):
+            self.assertIn(name, second["environment"])
+
+    def test_registry_accepts_and_validates_explicit_identity_environment_names(self):
+        path = self.tmp / "identity.toml"
+        original = (self.tmp / "engines.toml").read_text()
+        path.write_text(original.replace('ocr = true', 'identity_environment = ["CUSTOM_PROVIDER"]\nocr = true', 1))
+        self.assertEqual(load_registry(path).get("alpha").identity_environment, ["CUSTOM_PROVIDER"])
+        for invalid in ('"CUSTOM_PROVIDER"', '["BAD=NAME"]', '[1]'):
+            path.write_text(original.replace('ocr = true', 'identity_environment = ' + invalid + '\nocr = true', 1))
+            with self.assertRaises(ValueError):
+                load_registry(path)
+
     def test_availability_reports_a_reason(self):
         ok, why = availability(self.reg.get("alpha"), self.reg)
         self.assertTrue(ok, why)
@@ -239,7 +284,7 @@ class RegistryTests(unittest.TestCase):
                   "    channel.recv(1)\n")
         launcher = "import subprocess, sys; subprocess.run(sys.argv[1:], check=True)"
         engine = self.reg.get("alpha")
-        address = str(self.tmp / "worker.sock")
+        address = str(self.sockets / "worker.sock")
         engine.command = [sys.executable, "-c", launcher, sys.executable, "-c", worker, address]
         with socket.socket(socket.AF_UNIX) as listener:
             listener.bind(address)
@@ -260,7 +305,7 @@ class RegistryTests(unittest.TestCase):
         adapter = "from engines import _run_command; import os,sys; _run_command(sys.argv[1:],sys.stdout,dict(os.environ),10)"
         engine = self.reg.get("alpha")
         engine.environment["PYTHONPATH"] = str(ROOT / "tools")
-        address = str(self.tmp / "nested.sock")
+        address = str(self.sockets / "nested.sock")
         engine.command = [sys.executable, "-c", adapter, sys.executable, "-c", worker, address]
         with socket.socket(socket.AF_UNIX) as listener:
             listener.bind(address)
@@ -279,7 +324,7 @@ class RegistryTests(unittest.TestCase):
     @unittest.skipUnless(sys.platform == "linux", "Linux probe process groups")
     def test_probe_timeout_stops_child_workers_and_returns_promptly(self):
         engine = self.reg.get("alpha")
-        address = str(self.tmp / "probe.sock")
+        address = str(self.sockets / "probe.sock")
         worker = ("import socket,sys\nwith socket.socket(socket.AF_UNIX) as channel:\n"
                   " channel.connect(sys.argv[1]); channel.sendall(b'R'); channel.settimeout(10); channel.recv(1)\n")
         launcher = "import subprocess,sys; subprocess.run(sys.argv[1:])"

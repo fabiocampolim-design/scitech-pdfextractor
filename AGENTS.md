@@ -14,7 +14,7 @@ A scientific-PDF to Markdown extractor built on MinerU's `pipeline` backend,
 a post-processor that fixes what the extractor gets wrong in ways that can
 be fixed safely, a fixture suite with documents of known content that
 measures both, and two round-trip checks that need no ground truth. Licence
-Apache-2.0 (`LICENSE`, `NOTICE`); version in `VERSION` (0.11.0), history in
+Apache-2.0 (`LICENSE`, `NOTICE`); version in `VERSION` (0.11.1), history in
 `CHANGELOG.md`, citation in `CITATION.cff`. The public project is
 SciTech PDF Extractor, published as `scitech-pdfextractor`.
 
@@ -27,7 +27,7 @@ SciTech PDF Extractor, published as `scitech-pdfextractor`.
 | `tools/pdf_regions.py` | Builds native/raster retry PDFs and verifies source/crop/engine/runtime/config/artifact cache identities |
 | `tools/private_regressions.py` | Replays fingerprinted private crop labels with `--manifest` and `--out`; no bundled papers, labels or archived executable code |
 | `pipeline/review.py`, `tools/review_document.py`, `tools/review_state.py`, `review_ui/` | Local whole-paper reader. Open a permanent run or Markdown shortcut. Optional `--pdf`, `--ref`, `--registry`, `--alternative-run`, `--validation`, `--port`. State and outputs belong under that run’s `review/` directory. |
-| `engines.toml` | the engine registry (data, not code): per engine `key`, `env`, `probe`, `command`, `output`, `sidecar`, `requires`, `ocr`, `formulas` (false: skipped at display-formula spots), `gpu_gb`, `gpu_optional_gb`, `licence`, `notes`, `[engines.benchmark]` (dated); `[paths]` (conda root, recorded binaries), `[python]` (env → interpreter overrides) |
+| `engines.toml` | the engine registry (data, not code): per engine `key`, `env`, `probe`, `command`, `output`, `sidecar`, `requires`, `identity_environment` (extra inherited variable names to fingerprint), `ocr`, `formulas` (false: skipped at display-formula spots), `gpu_gb`, `gpu_optional_gb`, `licence`, `notes`, `[engines.benchmark]` (dated); `[paths]` (conda root, recorded binaries), `[python]` (env → interpreter overrides) |
 | `tools/engines.py` | `load_registry()`, `parse_selection()`, `availability()`, `run_engine()`, `render_template()`; CLI `--registry`, `--select`, `--run`, `--pdf`, `--out`, `--timeout` (no arguments: list engines with availability) |
 | `tools/compare.py` | `split_units()`, `align()`, `compare(mds, reference, blocks, skip_kinds)`, `critical_first()`, `render_report()`; CLI `engine=path.md …`, `--ref`, `--blocks`, `--no-formulas` (engines skipped at display-formula spots), `--out`, `--json`, `--title` |
 | `bench/` | the benchmark harness on a local difficult set: `manifest.toml` (public identifiers, page ranges, why each is hard), `local.toml` (gitignored: where the PDFs and outputs live), `run.py` (`--engines`, `--only`, `--timeout`, `--compare-only`, `--force`, `--local`, `--registry`, `--report`), `review.py` (`--only`, `--local`, `--outdir`: one HTML review page per document, critical spots first, with page crops; `--combined FILE`: one page for every document, critical spots and small crops, fit for sharing); outputs never committed |
@@ -46,11 +46,11 @@ SciTech PDF Extractor, published as `scitech-pdfextractor`.
 | `tests/fixtures/golden_raw/` | MinerU's untouched output on the reference machine (input of the post-processor tests) |
 | `tests/fixtures/golden/` | Delivered output. The suite enforces `floors.json` and the one-to-one formula baselines in `formula_occurrence_floors.json`. |
 | `tests/test_*.py` | the suite (`python -m unittest discover -s tests`); `PDFX_RUN_EXTRACTOR=1` enables live extraction |
-| `tests/conformance.py`, `tests/test_githubify_conformance.py` | vendored publication checker (body byte-identical to its canonical copy; public project copyright attribution) |
+| `tests/conformance.py`, `tests/test_githubify_conformance.py` | vendored publication checker (body comparison runs when the private canonical copy is available; public project copyright attribution) |
 | `docs/USER_MANUAL.md`, `docs/build_manual.py` | the manual (`--outdir`, `--no-pdf`, `--strict`, `-v`/`--verbose`) |
 | `docs/ROUNDTRIP.md` | how quality is checked and how blocks are located on the page |
 | `docs/experiments/ensemble/` | archived MinerU + Marker merge experiment; not part of the product; its own README |
-| `scripts/watch_upstream.py` | weekly upstream watch of MinerU (`--weekly`, `--snapshot`, `--state-dir`, `--outdir`, `--log-dir`, `--quiet`, `--version`); `scripts/register_watch_task.ps1` schedules it |
+| `scripts/watch_upstream.py` | weekly upstream watch of MinerU (`--weekly`, `--snapshot`, `--state-dir`, `--outdir`, `--log-dir`, `--quiet`, `--version`); historical Windows `scripts/register_watch_task.ps1` schedules it |
 | `SKILL.md` | the agent skill; if installed at `~/.claude/skills/pdf-extract/SKILL.md`, that optional copy must stay byte-identical |
 
 ## 2. Data contracts
@@ -63,8 +63,10 @@ sidecar. Engine output directories must belong to the current run.
 Only usable, non-comment Markdown can supply a primary draft. A later engine
 or comparison failure must preserve earlier successful attempts and artifacts.
 `--timeout` is finite positive seconds per attempt (default 3600), including
-each part and direct Quick. Timeouts and interrupts terminate the attempt's
-process group. Explicit argument errors use exit 1 before creating output.
+each part and direct Quick. Timeouts, Ctrl+C, SIGTERM and SIGHUP terminate the attempt's
+process group and discoverable Linux descendants, including separate sessions.
+This is lifecycle cleanup, not containment of deliberately daemonized commands.
+Nested adapters inherit the requested timeout for each attempt. Explicit argument errors use exit 1 before creating output.
 
 Book mode uses `--pages START-END` (physical PDF pages, one-based inclusive),
 `--part-pages N` and optional verified reuse with `--resume`. Validate the
@@ -77,13 +79,19 @@ to an older whole-document run).
 Completed parts are reusable only with matching source, range, settings,
 engine configuration and verified artifact fingerprints. Identity includes
 hashes of the effective vendor/runtime environment and config files, including
-the default MinerU JSON. Hash secret values instead of storing them.
+the default MinerU JSON. Relative `MINERU_TOOLS_CONFIG_JSON` paths resolve
+against the user home, matching MinerU. Registry `identity_environment` lists
+additional inherited variables to fingerprint; declared engine environment
+values are always included. Hash secret values instead of storing them.
 Copy reused evidence
 into the new run and retain the actual original producer run IDs. Combined
 Markdown and sidecars use current-run assets and original page indexes.
 Only an engine successful on every part can supply a whole-book reading.
 Failed/incomplete alternatives retain their part evidence. A partial book
-must not publish a successful draft. `--raw` is rejected in book mode;
+must not publish a successful draft. Independently verified blank source parts
+retain explicit empty checkpoints; a wholly empty selection cannot succeed.
+Missing contained image files and placeholder destinations remain literal with
+persisted warnings; escaping paths and nonregular files fail the part. `--raw` is rejected in book mode;
 native raw evidence is retained per part regardless of `--keep-raw`, without
 an assembled raw shortcut. Toggling that flag alone does not invalidate a part.
 Fallback output has its own producer/configuration identity and cannot be reused
@@ -133,13 +141,15 @@ explicit `select` or `edit` before approval. Merging retains pending numeric
 decisions from either excerpt. The public view exposes `number_choice_required`
 and `needs_decision`. Older reviews use their saved excerpt history, including
 undo. Existing approved sections retain their status on load.
+Retry recovery uses the kernel-owned `retry.lock`, rather than PID liveness.
 Navigation and the collapsible outline are browser interactions, separate from
 the saved revision and the reviewer's section order.
 Merging preserves unresolved flags from either excerpt. If either excerpt is
 included, the joined reading stays included with an explicit choice required
 when inclusion differs. Engine order is retained; uncertain geometry cannot
 silently reorder the delivered reading. Abandoned pending retries recover as
-interrupted when the owning process no longer exists.
+interrupted when no worker holds their run's retry lock. A joined primary and
+optional reading is no longer optional; unresolved choices still require a decision.
 
 Fresh reviews check substantial native text lines within matched prose
 regions. Text repeated elsewhere does not prove the local line survived.
@@ -175,6 +185,7 @@ The excerpt controls send revision-checked `move_item`, `delete_item` and
 `restore_item` actions. A move changes reading order and retains the
 excerpt’s PDF locations. Deleted excerpts stay recoverable within the run.
 Both draft and reviewed exports follow the saved list of excerpts.
+Reviewed downloads return bytes without creating export files on GET.
 Both reviewed downloads require a packaged file for each included image
 or a reviewer-supplied replacement description. A revision-checked
 `resolve_figure` changes a single occurrence and reopens its section.
@@ -237,6 +248,11 @@ Typed header/footer text matches remain proposals without occurrence proof. The
 Markdown filename and 1-based raw line numbers. Pending edits preserve the
 engine reading. Cleanup distinguishes currency next to inline math, so prices
 leave the following formula delimiter available to the span scanner.
+Spacing acute/grave accents require independent OT1 evidence and a safe
+word context; contractions, elisions, primes and escaped grave remain proposals.
+Other spacing marks on isolated symbols or uppercase scientific bases also
+remain proposals. Word-initial lowercase repairs need OT1 evidence and a word
+continuation; the explicit superscript-ring encoding for Å is supported.
 For a spacing tilde (U+02DC) that could form a precomposed letter, ordinary
 prose cleanup composes the accent only when a letter precedes the mark and
 the base and following letter are adjacent lowercase letters. Other such
@@ -294,8 +310,12 @@ once. These are whole-document counts, not evidence of correct placement.
 Both render paths require Linux bubblewrap isolation. Unavailable isolation
 must never fall back to a compiler with host filesystem access.
 Automatic Pandoc page numbering is disabled. Render DPI is 36–600 and
-threshold finite within 0–1; validate before writes. Worker limits bound output
-capture, address space, CPU and file sizes, with a polling aggregate job limit.
+threshold finite within 0–1; validate before writes. Worker limits bound output capture and file sizes, per-process address space
+and CPU, and per-user process count inside the isolated namespace (`prlimit`
+from util-linux is required). A polling aggregate job limit bounds each active
+job. Completed and failed jobs are deleted, retaining only the current PDF
+until measurement; auto-created work directories are removed on exit. These
+are not cgroup aggregate memory/CPU limits or hard disk quotas.
 Public system runtime mounts remain readable; home directories and private
 host configuration are not exposed. Raw TeX is supported inside this boundary.
 
@@ -343,7 +363,7 @@ tests/fixtures/build_fixtures.py` (needs pdflatex) → commit `src/`, `pdf/`,
 `truth/` together.
 
 Release: bump `VERSION`, add the `CHANGELOG.md` section, update
-`CITATION.cff` (version, date), `python -m unittest discover -s tests`,
+`CITATION.cff` (version, date; validate with `cffconvert --validate -i CITATION.cff`), `python -m unittest discover -s tests`,
 pyflakes over `pipeline tools tests docs scripts bench`, annotated tag, GitHub
 Release from the changelog section.
 
@@ -352,8 +372,9 @@ Release from the changelog section.
 - Never lower a floor in `floors.json` or `formula_occurrence_floors.json`; never edit `truth/*.json` by hand
   (regenerate from `spec.py`).
 - The post-processor must never invent content: it rewrites spacing,
-  composes accents that exist as precomposed letters, removes lines proven
-  repeated across pages, unescapes entities. A lost delimiter is reported,
+  composes unambiguous accents that exist as precomposed letters and unescapes
+  entities. Repeated furniture and ambiguous controls remain proposals for
+  review; automatic furniture removal is disabled. A lost delimiter is reported,
   not guessed.
 - `SKILL.md` claims about hardware or backend must match
   `extract.py --selftest` on the machine they describe.

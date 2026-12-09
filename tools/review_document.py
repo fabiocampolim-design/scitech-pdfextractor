@@ -11,7 +11,7 @@ import unicodedata
 from bisect import bisect_left, bisect_right
 from collections import Counter, defaultdict
 from pathlib import Path
-from urllib.parse import unquote, urlsplit
+from urllib.parse import unquote, urlsplit, urlunsplit
 
 import pymupdf
 
@@ -115,7 +115,7 @@ IMAGE_DATA = re.compile(r"data:image/(png|jpeg|gif|webp);base64,([A-Za-z0-9+/=]+
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"}
 
 
-def collect_assets(text, md_path, allowed_root, directory):
+def collect_assets(text, md_path, allowed_root, directory, refs=None):
     """Import only images inside the engine run. URLs in exports remain portable."""
 
     def store(data, suffix):
@@ -155,9 +155,19 @@ def collect_assets(text, md_path, allowed_root, directory):
         return p
 
     result = image_urls(text, move)
-    for occurrence in reversed(list(review_figures.images(result, review_figures.definitions([result])))):
+    refs = review_figures.definitions([result]) if refs is None else refs
+    for occurrence in reversed(list(review_figures.images(result, refs))):
         data = IMAGE_DATA.fullmatch(occurrence.url)
         if not data:
+            try:
+                uri = urlsplit(occurrence.url)
+                if not uri.scheme and not uri.netloc and uri.path:
+                    path = str(move(unquote(uri.path)))
+                    if path.startswith("assets/"):
+                        address = urlunsplit(("", "", path, uri.query, uri.fragment))
+                        result = result[:occurrence.start] + occurrence.with_file(result, address) + result[occurrence.end:]
+            except ValueError:
+                pass
             continue
         try:
             path = store(base64.b64decode(data[2], validate=True), "." + data[1].lower()).as_posix()
@@ -685,8 +695,9 @@ def _captions(parts):
 
 def _attach_alternatives(engine, alt, allowed, assets, parts, units, owners, items, extras, prepared, fragment_targets):
     other, alt_units, alt_owners = prepared
+    refs = review_figures.definitions(txt for _, txt, _ in other)
     texts = [
-        txt if kind in ("code", "comment") else collect_assets(txt, alt, allowed, assets)
+        txt if kind in ("code", "comment") else collect_assets(txt, alt, allowed, assets, refs)
         for kind, txt, _ in other
     ]
     primary_keys, alt_keys = defaultdict(set), defaultdict(set)
@@ -888,12 +899,13 @@ def build_document(record, pdf, md_path, readings, assets):
     }
     blocks = json_file(md_path.with_suffix(".blocks.json"), [])
     parts, units, owners = prepare_units(origin)
+    refs = review_figures.definitions([origin])
     root = readings[primary][1]
     items = [
         new_item(
             f"i{i}",
             kind,
-            txt if kind in ("code", "comment") else collect_assets(txt, md_path, root, assets),
+            txt if kind in ("code", "comment") else collect_assets(txt, md_path, root, assets, refs),
             primary,
         )
         for i, (kind, txt, _) in enumerate(parts)

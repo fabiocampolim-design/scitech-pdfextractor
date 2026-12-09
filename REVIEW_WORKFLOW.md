@@ -1,6 +1,7 @@
 # Section review and engine retries
 
-Dated workflow decision record. For current commands, controls and limitations,
+Dated workflow decision record; historical commit IDs refer to private
+development history. For current commands, controls and limitations,
 use [the maintained reader guide](docs/USER_MANUAL.md#whole-paper-review).
 
 Confirmed workflow · 1 December 2026

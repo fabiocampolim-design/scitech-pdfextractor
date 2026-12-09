@@ -821,7 +821,7 @@ function refresh(data, { keepReadingPosition = false, revealId = null } = {}) {
   sectionId = active()?.owner.id || (sections.has(sectionId) && sectionId) || model.sections[0]?.id;
   $("title").textContent = model.title;
   $("title").title = model.title;
-  document.title = model.title + " · PDFextract";
+  document.title = model.title + " · SciTech PDF Extractor";
   $("metadata").replaceChildren(
     element("span", "", prettyEngine(model.engine)),
     element("span", "", model.pages.length + (model.pages.length === 1 ? " page" : " pages")),
@@ -1792,7 +1792,9 @@ document.addEventListener("keydown", (event) => {
   if (target.closest("input,textarea,select") || target.isContentEditable || drawing || busy) return;
   if (event.ctrlKey) {
     const undo = model.last_undo;
-    if (undo && !event.shiftKey && !event.altKey && (event.code === "KeyZ" || event.key.toLowerCase() === "z")) {
+    const undoKey = event.key.toLowerCase() === "z" ||
+      (event.code === "KeyZ" && /[^\x00-\x7F]/.test(event.key) && event.key.length === 1);
+    if (undo && !event.shiftKey && !event.altKey && undoKey) {
       event.preventDefault();
       if (!event.repeat) act("undo", { item: undo.item, section: undo.section });
     }

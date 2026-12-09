@@ -119,9 +119,10 @@ class ValidationStatusTests(unittest.TestCase):
         self.pdf = FX / "pdf" / "F01_formulas.pdf"
         self.blocks = FX / "golden" / "F01_formulas.blocks.json"
         self.md = FX / "golden" / "F01_formulas.md"
-        bwrap = shutil.which("bwrap")
-        if bwrap:
-            (self.work / "bwrap").symlink_to(bwrap)
+        for tool in ("bwrap", "prlimit"):
+            executable = shutil.which(tool)
+            if executable:
+                (self.work / tool).symlink_to(executable)
 
     def cli(self, command, *args):
         report = self.work / "report.json"
@@ -419,7 +420,9 @@ class ElementRoundTripTests(unittest.TestCase):
             self.skipTest("pymupdf not installed")
         sidecar = FX / "golden" / "F01_formulas.blocks.json"
         self.assertTrue(sidecar.exists(), "commit the F01 sidecar with run_fixtures.py --refresh-golden")
-        work = Path(tempfile.mkdtemp(prefix="pdfx_rt_"))
+        temporary = tempfile.TemporaryDirectory(prefix="pdfx_rt_")
+        self.addCleanup(temporary.cleanup)
+        work = Path(temporary.name)
         rep = rt.check_elements(FX / "pdf" / "F01_formulas.pdf", sidecar, work)
         self.assertEqual(rep["n_checked"], 6)
         self.assertEqual(rep["n_not_compiling"], 0)
@@ -446,17 +449,23 @@ class DocumentRoundTripTests(unittest.TestCase):
                 source.save(pdf)
             md = work / "reading.md"
             md.write_text('Measured value 42\n\n![plot][fig]\n\n[fig]: missing.png\n\n<img src="also-missing.png">')
-            report = rt.check_document(pdf, md, work)
+            run = rt.run_isolated
+            def inspect_input(command, job, **kwargs):
+                self.assertNotIn("![plot][fig]", (job / "roundtrip.md").read_text())
+                self.assertNotIn("<img", (job / "roundtrip.md").read_text())
+                return run(command, job, **kwargs)
+            with mock.patch.object(rt, "run_isolated", side_effect=inspect_input):
+                report = rt.check_document(pdf, md, work)
             self.assertEqual(report["status"], "completed", report["error"])
             self.assertEqual(report["number_occurrence_recall"], 1)
-            prepared, = work.glob("document-*/roundtrip.md")
-            self.assertNotIn("![plot][fig]", prepared.read_text())
-            self.assertNotIn("<img", prepared.read_text())
+            self.assertEqual(list(work.glob("document-*")), [])
 
     def test_f01_golden_compiles_and_recalls_words(self):
         if importlib.util.find_spec("pymupdf") is None:  # pragma: no cover
             self.skipTest("pymupdf not installed")
-        work = Path(tempfile.mkdtemp(prefix="pdfx_doc_"))
+        temporary = tempfile.TemporaryDirectory(prefix="pdfx_doc_")
+        self.addCleanup(temporary.cleanup)
+        work = Path(temporary.name)
         rep = rt.check_document(FX / "pdf" / "F01_formulas.pdf", FX / "golden" / "F01_formulas.md", work)
         self.assertTrue(rep["compiled"], rep["error"])
         self.assertGreaterEqual(rep["word_recall"], 0.9)
@@ -470,12 +479,14 @@ class DocumentRoundTripTests(unittest.TestCase):
             with pymupdf.open() as doc:
                 doc.new_page().insert_text((45, 45), "Measured sample count was 1 and nothing else apparently")
                 doc.save(pdf)
-            md.write_text("Measured sample count was and nothing else apparently")
-            report = rt.check_document(pdf, md, work)
-            self.assertTrue(report["compiled"], report["error"])
-            self.assertEqual(report["number_recall"], 0.0)
-            self.assertEqual(report["number_occurrence_recall"], 0.0)
-            self.assertEqual(report["missing_number_occurrences"], {"1": 1})
+            for title in ("", "% Sample report\n\n", "---\ntitle: Sample report\n---\n\n"):
+                with self.subTest(title=title):
+                    md.write_text(title + "Measured sample count was and nothing else apparently")
+                    report = rt.check_document(pdf, md, work)
+                    self.assertTrue(report["compiled"], report["error"])
+                    self.assertEqual(report["number_recall"], 0.0)
+                    self.assertEqual(report["number_occurrence_recall"], 0.0)
+                    self.assertEqual(report["missing_number_occurrences"], {"1": 1})
 
 
 if __name__ == "__main__":

@@ -14,7 +14,7 @@ PDFEXTRACT_PY="$PDFEXTRACT_HOME/.venv/bin/python"         # launcher with requir
 
 The workstation registry is `~/.config/pdfextractor/engines.toml` (under `$XDG_CONFIG_HOME` when set). The extractor, engine CLI, benchmark and reader retries use the same lookup order: an explicit `--registry`, then `PDFEXTRACT_REGISTRY`, then the user registry, then the checkout's `engines.toml`.
 
-**For a new installation**, copy the shipped registry to the user location. In `[python]`, set the interpreter for MinerU's environment, for example `pdfextract = "/absolute/path/to/venv/bin/python"`. For offline models, set `MINERU_MODEL_SOURCE = "local"` and `MINERU_TOOLS_CONFIG_JSON = "/absolute/path/to/mineru.json"` in MinerU’s `[engines.environment]` table, before its benchmark table. Point that JSON's `models-dir.pipeline` at the installed snapshot. If Quick uses a different Python, give it a distinct `env` and interpreter entry. [Installation guide](USER_MANUAL.md#2-installation)
+**For a new installation**, copy the shipped registry to the user location. In `[python]`, set the interpreter for MinerU's environment, for example `pdfextract = "/absolute/path/to/venv/bin/python"`. For offline models, set `MINERU_MODEL_SOURCE = "local"` and `MINERU_TOOLS_CONFIG_JSON = "/absolute/path/to/mineru.json"` in a new `[engines.environment]` table within the MinerU entry, before its benchmark table. Point that JSON's `models-dir.pipeline` at the installed snapshot. If Quick uses a different Python, give it a distinct `env` and interpreter entry. [Installation guide](USER_MANUAL.md#2-installation)
 
 Create the lightweight launcher once from the checkout root with
 `python3 -m venv .venv` and `.venv/bin/python -m pip install -r requirements.txt`.

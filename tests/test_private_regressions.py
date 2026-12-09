@@ -80,7 +80,7 @@ class PrivateRegressionTests(unittest.TestCase):
         with pymupdf.open() as document:
             page = document.new_page(width=600, height=800)
             page.insert_text((60, 100), "Ada Moreno")
-            page.insert_text((300, 100), "Iris Kim")
+            page.insert_text((125, 100), "Iris Kim")
             page.insert_text((60, 120), "Bruno Costa")
             document.save(self.pdf)
             page.get_pixmap().save(self.root / "crop.png")
@@ -99,6 +99,32 @@ class PrivateRegressionTests(unittest.TestCase):
         report = check_manifest(self.manifest)
         self.assertFalse(report["ok"], "Words on different printed rows cannot prove a line label")
         self.assertIn("unique source line", " ".join(report["cases"][0]["errors"]))
+
+    def test_separate_columns_never_prove_one_unique_row(self):
+        for right in ("Omega sigma right column", "Alpha beta left column"):
+            with self.subTest(right=right):
+                with pymupdf.open() as document:
+                    page = document.new_page(width=600, height=800)
+                    page.insert_text((40, 100), "Alpha beta left column")
+                    page.insert_text((330, 100), right)
+                    document.save(self.pdf)
+                words = ["Alpha", "Omega"] if right.startswith("Omega") else ["Alpha beta"]
+                case = self.case("columns", "source_lines", labels=[dict(contains=words, verdict="ok")])
+                items = [dict(kind="para", text="Alpha beta left column. " + right,
+                              locations=[dict(page=1, bbox=[0, 0, 1000, 1000])])]
+                case["files"]["items"] = self.file("items.json", json.dumps(items))
+                self.write([case])
+                self.assertFalse(check_manifest(self.manifest)["ok"])
+
+    def test_ok_label_cannot_pass_when_no_item_covers_its_source(self):
+        for locations in ([], [dict(page=1, bbox=[800, 800, 900, 900])]):
+            with self.subTest(locations=locations):
+                case = self.case("unlocated", "source_lines", labels=[dict(contains=["Ada Moreno"], verdict="ok")])
+                case["files"]["items"] = self.file("items.json", json.dumps([
+                    dict(kind="para", text="Ada Moreno and Iris Kim", locations=locations)]))
+                self.write([case])
+                report = check_manifest(self.manifest)
+                self.assertFalse(report["ok"], report)
 
     def test_table_and_formula_known_errors_are_reported_as_expected_errors(self):
         table = self.case("table", "table_cells", "| A | B |\n|---|---|\n|one| -2|\n", [

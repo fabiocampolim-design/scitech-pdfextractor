@@ -24,7 +24,7 @@ class AccentTests(unittest.TestCase):
 
     def test_literal_tex_accent_commands(self):
         text, _ = repair_accents("Lef\\`evre and Jos\\'e")
-        self.assertEqual(text, "Lefèvre and José")
+        self.assertEqual(text, "Lef\\`evre and José")
 
     def test_math_and_code_are_untouched(self):
         src = "value $a^b$ and `x^y` and Schr¨odinger"

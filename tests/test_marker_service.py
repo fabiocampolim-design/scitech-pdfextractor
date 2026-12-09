@@ -5,6 +5,11 @@ import json
 import os
 from pathlib import Path
 import socket
+import signal
+import threading
+import time
+from unittest.mock import patch
+import http.server
 import subprocess
 import sys
 import tempfile
@@ -122,6 +127,89 @@ class MarkerServiceTests(unittest.TestCase):
         self.assertIn("timeout", result.note)
         self.assertEqual(len(self.events.read_text().splitlines()), 3)
         self.assert_services_stopped()
+
+    def test_local_services_work_when_remote_http_proxy_is_configured(self):
+        environment = {**self.environment, "http_proxy": "http://127.0.0.1:9", "HTTP_PROXY": "http://127.0.0.1:9",
+                       "no_proxy": "", "NO_PROXY": ""}
+        result = subprocess.run(self.command(), env=environment, text=True, capture_output=True, timeout=15)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assert_services_stopped()
+
+    def test_non_http_health_response_reports_failure_without_traceback(self):
+        server = self.root / "surya/fast_layout/server.py"
+        server.write_text("import socket,sys,time\n"
+                          "port=int(sys.argv[sys.argv.index('--port')+1])\n"
+                          "with socket.socket() as listener:\n"
+                          " listener.bind(('127.0.0.1',port)); listener.listen()\n"
+                          " while True:\n"
+                          "  channel,_=listener.accept(); channel.sendall(b'SSH-2.0-not-http\\r\\n'); channel.close()\n")
+        result = subprocess.run(self.command(), env=self.environment, text=True, capture_output=True, timeout=10)
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertIn("layout", result.stderr)
+
+    @unittest.skipUnless(hasattr(signal, "SIGHUP"), "terminal hangup")
+    def test_standalone_hangup_stops_services_and_extraction(self):
+        self.marker.write_text(f"#!{sys.executable}\nimport time\ntime.sleep(30)\n")
+        with subprocess.Popen(self.command(), env=self.environment, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                              text=True) as process:
+            deadline = time.monotonic() + 10
+            while time.monotonic() < deadline:
+                if self.events.exists() and len(self.events.read_text().splitlines()) == 3:
+                    break
+                if process.poll() is not None:
+                    self.fail(process.communicate())
+                time.sleep(0.02)
+            else:
+                process.kill()
+                self.fail("services did not start")
+            process.send_signal(signal.SIGHUP)
+            stdout, stderr = process.communicate(timeout=5)
+            self.assertEqual(process.returncode, 130, stdout + stderr)
+        self.assert_services_stopped()
+
+    @unittest.skipUnless(sys.platform == "linux", "Linux descendant cleanup")
+    def test_standalone_cleanup_stops_detached_service_workers(self):
+        address = str(self.root / "worker-port")
+        worker = "import signal,socket,pathlib,time; signal.signal(signal.SIGTERM,signal.SIG_IGN); s=socket.socket(); s.bind(('127.0.0.1',0)); s.listen(); pathlib.Path(" + repr(address) + ").write_text(str(s.getsockname()[1])); time.sleep(20)"
+        server = self.root / "surya/fast_layout/server.py"
+        server.write_text("import subprocess,sys\nsubprocess.Popen([sys.executable,'-c'," + repr(worker) + "],start_new_session=True)\n" + server.read_text())
+        result = subprocess.run(self.command(), env=self.environment, text=True, capture_output=True, timeout=15)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        with socket.socket() as connection:
+            connection.settimeout(0.5)
+            self.assertNotEqual(connection.connect_ex(("127.0.0.1", int(Path(address).read_text()))), 0,
+                                "standalone launcher left a detached service worker alive")
+
+    @unittest.skipUnless(sys.platform == "linux", "Linux listener ownership")
+    def test_foreign_healthy_listener_cannot_receive_page_content(self):
+        import marker_service
+        requests = []
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                requests.append(self.path)
+                self.send_response(200)
+                self.end_headers()
+            def log_message(self, *args):
+                pass
+        with http.server.HTTPServer(("127.0.0.1", 0), Handler) as foreign:
+            thread = threading.Thread(target=foreign.serve_forever, daemon=True)
+            thread.start()
+            self.addCleanup(foreign.shutdown)
+            original = marker_service._free_port
+            calls = 0
+            def choose_port():
+                nonlocal calls
+                calls += 1
+                return foreign.server_port if calls == 3 else original()
+            self.llama.write_text(f"#!{sys.executable}\nimport time\ntime.sleep(10)\n")
+            args = marker_service.build_parser().parse_args(self.command()[2:])
+            with patch.dict(os.environ, self.environment), patch.object(marker_service, "_free_port", side_effect=choose_port):
+                with self.assertRaises(RuntimeError):
+                    marker_service.run(args)
+            self.assertFalse((self.out / "paper/paper.md").exists(), "extraction accepted a foreign service")
+            foreign.shutdown()
+            thread.join(timeout=2)
 
 
 if __name__ == "__main__":

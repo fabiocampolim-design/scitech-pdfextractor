@@ -35,16 +35,19 @@ MAX_JOB_ENTRIES = 8192
 MAX_ADDRESS_SPACE = 2 * 1024 * 1024 * 1024
 MAX_FILE_BYTES = 64 * 1024 * 1024
 MAX_CPU_SECONDS = 120
+MAX_PROCESSES = 256
 
 # A trusted isolated-mode launcher sets inherited limits before execing bwrap.
 # Unlike preexec_fn, it can be launched safely by a threaded reader process.
-_LIMIT_LAUNCHER = """import os, resource, sys
+_LIMIT_LAUNCHER = """import os, resource, signal, sys
 for kind, value in zip((resource.RLIMIT_AS, resource.RLIMIT_FSIZE, resource.RLIMIT_CPU), sys.argv[1:4]):
     value = int(value)
     hard = resource.getrlimit(kind)[1]
     if hard != resource.RLIM_INFINITY:
         value = min(value, hard)
     resource.setrlimit(kind, (value, value))
+for sig in (signal.SIGXFSZ, signal.SIGPIPE):
+    signal.signal(sig, signal.SIG_DFL)
 os.execv(sys.argv[4], sys.argv[4:])
 """
 
@@ -83,11 +86,14 @@ def _check_job_budget(job: Path) -> None:
                 if total > MAX_JOB_BYTES:
                     raise WorkerLimitExceeded("Isolated worker exceeded its job byte budget.")
 
-    descriptor = os.open(job, flags)
     try:
-        visit(descriptor, 0)
-    finally:
-        os.close(descriptor)
+        descriptor = os.open(job, flags)
+        try:
+            visit(descriptor, 0)
+        finally:
+            os.close(descriptor)
+    except OSError as exc:
+        raise WorkerLimitExceeded("Could not verify the isolated worker job budget.") from exc
 
 
 def _run_bounded(args, job, timeout):
@@ -96,9 +102,13 @@ def _run_bounded(args, job, timeout):
     output = {"stdout": bytearray(), "stderr": bytearray()}
     count = 0
     deadline = time.monotonic() + timeout
-    with subprocess.Popen(args, cwd=job, stdin=subprocess.DEVNULL,
-                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, close_fds=True,
-                          env={"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"}) as process:
+    try:
+        process = subprocess.Popen(args, cwd=job, stdin=subprocess.DEVNULL,
+                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, close_fds=True,
+                                   env={"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"})
+    except OSError as exc:
+        raise IsolationUnavailable("Could not start Linux bubblewrap isolation.") from exc
+    with process:
         with selectors.DefaultSelector() as selector:
             for name in output:
                 pipe = getattr(process, name)
@@ -146,7 +156,8 @@ def run_isolated(command: Sequence[str], job: Path, timeout: float, *,
     Additional executables (such as Pandoc's xelatex) are available on PATH.
     Only each executable file is added; its host directory is never exposed.
     Non-system installations needing other private runtime paths fail closed.
-    Address-space, CPU and per-file limits are inherited by descendants. Pipe
+    Per-process address-space, CPU and file limits and a per-user process-count
+    ceiling are inherited by descendants. Pipe
     capture and aggregate job bytes/entries are checked while the worker runs.
     """
     if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not math.isfinite(timeout) or timeout <= 0:
@@ -176,7 +187,7 @@ def run_isolated(command: Sequence[str], job: Path, timeout: float, *,
 
     targets, locations = {}, {}
     search_path = ["/runtime"]
-    for executable in (command[0], *executables):
+    for executable in (command[0], *executables, "prlimit"):
         found = shutil.which(str(executable))
         if not found:
             raise IsolationUnavailable(f"Isolated executable not found: {executable}")
@@ -212,13 +223,19 @@ def run_isolated(command: Sequence[str], job: Path, timeout: float, *,
     }
     for key, value in environment.items():
         args.extend(("--setenv", key, value))
-    args.extend(("--", locations[Path(command[0]).name], *map(str, command[1:])))
+    # Apply the process-count ceiling after entering the user namespace. A
+    # host-side limit would count unrelated desktop threads and prevent startup.
+    import resource
+    inherited_hard = resource.getrlimit(resource.RLIMIT_NPROC)[1]
+    process_limit = MAX_PROCESSES if inherited_hard == resource.RLIM_INFINITY else min(MAX_PROCESSES, inherited_hard)
+    args.extend(("--", locations["prlimit"], f"--nproc={process_limit}:{process_limit}", "--",
+                 locations[Path(command[0]).name], *map(str, command[1:])))
     args = [sys.executable, "-I", "-c", _LIMIT_LAUNCHER, str(MAX_ADDRESS_SPACE), str(MAX_FILE_BYTES),
             str(min(MAX_CPU_SECONDS, math.ceil(timeout))), *args]
     try:
         result = _run_bounded(args, job, timeout)
-    except OSError as exc:
-        raise IsolationUnavailable(f"Could not start Linux bubblewrap isolation: {exc}") from exc
+    except subprocess.TimeoutExpired as exc:
+        raise subprocess.TimeoutExpired(list(command), timeout, exc.output, exc.stderr) from None
     if result.returncode and result.stderr.lstrip().startswith("bwrap:"):
         raise IsolationUnavailable("Linux bubblewrap isolation unavailable: " + result.stderr[-2000:].strip())
     return result

@@ -35,7 +35,6 @@ except OSError:  # pragma: no cover
 REPO = "opendatalab/MinerU"
 PYPI = ["mineru", "pymupdf4llm", "pymupdf"]
 API = "https://api.github.com"
-CAP = 15   # items per bucket in a report
 
 
 def objects(value, label):
@@ -105,14 +104,14 @@ def fetch(get=_get) -> dict:
 
 def diff(prev: dict | None, cur: dict) -> dict:
     if not prev:
-        return {"first": True, "new_releases": cur["releases"][:CAP], "changed_issues": cur["issues"][:CAP],
+        return {"first": True, "new_releases": cur["releases"], "changed_issues": cur["issues"],
                 "pypi": {k: (None, v) for k, v in cur["pypi"].items()}, "head_moved": True}
     seen_rel = {r["tag"] for r in prev.get("releases", [])}
     seen_upd = {i["number"]: i["updated"] for i in prev.get("issues", [])}
     return {
         "first": False,
-        "new_releases": [r for r in cur["releases"] if r["tag"] not in seen_rel][:CAP],
-        "changed_issues": [i for i in cur["issues"] if seen_upd.get(i["number"]) != i["updated"]][:CAP],
+        "new_releases": [r for r in cur["releases"] if r["tag"] not in seen_rel],
+        "changed_issues": [i for i in cur["issues"] if seen_upd.get(i["number"]) != i["updated"]],
         "pypi": {k: (prev.get("pypi", {}).get(k), v) for k, v in cur["pypi"].items()
                  if prev.get("pypi", {}).get(k) != v},
         "head_moved": prev.get("head", {}).get("sha") != cur["head"]["sha"],
@@ -133,7 +132,7 @@ def render(cur: dict, d: dict, week: str) -> str:
               "- formula model output tokenised (`0 . 2`): does a newer pipeline formula model change it?",
               "- lost delimiters (`\\left. ... \\right.` for bra-kets): fixed upstream?",
               "- OCR `-l` options: has an English/Latin model returned (Greek -> CJK misreads)?",
-              "- `hybrid`/`vlm` backends: Windows or CPU support yet?", ""]
+              "- `hybrid`/`vlm` backends: changes to Linux CPU support or GPU requirements?", ""]
     return "\n".join(lines)
 
 
@@ -177,11 +176,13 @@ def main(argv=None, get=_get) -> int:
         d = diff(prev, cur)
         report = args.outdir / f"{week}.md"
         changed = d["first"] or d["head_moved"] or d["new_releases"] or d["changed_issues"] or d["pypi"]
-        if changed or not report.exists():
+        wrote = changed or not report.exists()
+        if wrote:
             previous = report.read_text(encoding="utf-8") + "\n---\n\n" if report.exists() else ""
             atomic_text(report, previous + render(cur, d, week))
         if not args.quiet:
-            print(f"wrote {report} ({len(d['new_releases'])} new releases, {len(d['changed_issues'])} issues updated)")
+            outcome = "wrote" if wrote else "unchanged"
+            print(f"{outcome} {report} ({len(d['new_releases'])} new releases, {len(d['changed_issues'])} issues updated)")
     atomic_text(state_path, json.dumps(cur, indent=1) + "\n")
     log.write_text(f"{now.isoformat()} ok weekly={args.weekly} snapshot={args.snapshot} head={cur['head']['sha']}\n",
                    encoding="utf-8")

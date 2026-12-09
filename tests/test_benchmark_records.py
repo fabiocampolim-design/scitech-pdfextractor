@@ -72,7 +72,6 @@ class BenchmarkRecordsTests(unittest.TestCase):
         inputs.mkdir()
         shutil.copyfile(ROOT / "tests/fixtures/pdf/F02_tables.pdf", inputs / f"{DOC}.pdf")
         tracked_before = (ROOT / "bench/report.json").read_bytes()
-        self.addCleanup((ROOT / "bench/report.json").write_bytes, tracked_before)
         env = dict(os.environ, HOME=str(self.base))
         command = [sys.executable, str(ROOT / "bench/run.py"), "--registry", str(self.registry),
                    "--engines", "quick,marker", "--local", str(self.local), "--only", "D5"]
@@ -81,6 +80,25 @@ class BenchmarkRecordsTests(unittest.TestCase):
         report = json.loads((self.base / "outputs/report.json").read_text())
         self.assertTrue(report["documents"][DOC]["engines"]["quick"]["ok"])
         self.assertEqual((ROOT / "bench/report.json").read_bytes(), tracked_before)
+
+    def test_shared_output_lock_excludes_another_benchmark_process(self):
+        self.out.mkdir()
+        setup = f"import sys,fcntl; sys.path.insert(0,{str(ROOT / 'bench')!r}); from run import benchmark_lock; from pathlib import Path\n"
+        holder = setup + "with benchmark_lock(Path(sys.argv[1]),fcntl.LOCK_EX):\n print('locked',flush=True)\n sys.stdin.readline()\n"
+        contender = setup + "try:\n with benchmark_lock(Path(sys.argv[1]),fcntl.LOCK_EX|fcntl.LOCK_NB): print('acquired')\nexcept BlockingIOError: print('blocked')\n"
+        with subprocess.Popen([sys.executable, "-c", holder, str(self.out)], stdin=subprocess.PIPE,
+                              stdout=subprocess.PIPE, text=True) as process:
+            try:
+                self.assertEqual(process.stdout.readline().strip(), "locked")
+                result = subprocess.run([sys.executable, "-c", contender, str(self.out)],
+                                        capture_output=True, text=True, timeout=10)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout.strip(), "blocked")
+            finally:
+                process.communicate("release\n", timeout=10)
+        result = subprocess.run([sys.executable, "-c", contender, str(self.out)],
+                                capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.stdout.strip(), "acquired", result.stderr)
 
     def test_failed_forced_rerun_retires_comparison_and_review_until_retry(self):
         self.run_benchmark()

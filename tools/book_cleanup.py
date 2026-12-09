@@ -33,11 +33,12 @@ def _surviving_blocks(fragments, blocks):
 
 
 def write_book_cleanup(destination, fragments, blocks):
-    """Write an assembled draft, proven furniture cleanup and located proposals.
+    """Write an assembled draft and locate part and furniture proposals.
 
     Fragments are (published text including its page marker, native MD path).
     Each original proposal keeps its raw line and source file. Delivered line
-    hints are separate, because removing furniture changes assembled offsets.
+    hints are separate from the original part offsets. Furniture remains in the
+    reading until a reviewer decides its occurrence.
     """
     assembled = "\n\n".join(text for text, _ in fragments) + "\n"
     furniture_suggestions = []

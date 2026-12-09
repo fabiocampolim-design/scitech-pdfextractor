@@ -47,6 +47,17 @@ class WatchTests(unittest.TestCase):
         self.assertEqual(again["changed_issues"], [])
         self.assertEqual(again["pypi"], {})
 
+    def test_every_fetched_change_is_reported_before_state_advances(self):
+        state = w.fetch(fake_get)
+        state["issues"] = [{**state["issues"][0], "number": i, "title": f"Changed issue {i}"}
+                           for i in range(40)]
+        for previous in (None, {**state, "issues": []}):
+            with self.subTest(first=previous is None):
+                changes = w.diff(previous, state)
+                self.assertEqual(len(changes["changed_issues"]), 40)
+                report = w.render(state, changes, "2026-W50")
+                self.assertIn("Changed issue 39", report)
+
     def test_weekly_writes_report_and_state(self):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp)

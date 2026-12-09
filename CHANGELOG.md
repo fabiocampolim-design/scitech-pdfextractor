@@ -7,6 +7,19 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.11.1] - 2026-12-09
+
+Corrections from the second independent review, with conservative scientific
+text cleanup, complete process cleanup and verified source-local review inputs.
+
+- Address the second independent review: conservative accent proposals,
+  scientific case and TeX spacing comparisons, crop-edge glyph preservation,
+  timeout/signal cleanup, verified blank book parts and image warnings.
+- Recover retries using their kernel lock, preserve primary merge decisions,
+  package local reference images, and correct keyboard shortcuts across layouts.
+- Remove compiler work after checks, bound process counts, suppress title-page
+  numbering, and strengthen CI, fixture/document guards and setup guidance.
+
 ## [0.11.0] - 2026-12-08
 
 Local scientific review with independent engine readings, source-linked

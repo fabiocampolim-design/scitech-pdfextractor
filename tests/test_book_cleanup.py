@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 PDFEXTRACTOR contributors
-"""Book assembly keeps source proposals and only proven cross-part furniture."""
+"""Book assembly locates source proposals and leaves furniture for review."""
 import json
 from pathlib import Path
 import sys

@@ -47,8 +47,9 @@ class WorkerContractTests(WorkerFixture):
         selected = self.root / "selected-tool"
         selected.write_text(f"#!/bin/sh\ntouch '{marker}'\n")
         selected.chmod(0o755)
+        prlimit = shutil.which("prlimit")
         with mock.patch.object(worker.shutil, "which", side_effect=lambda name: str(rejected)
-                               if name == "bwrap" else name):
+                               if name == "bwrap" else prlimit if name == "prlimit" else name):
             with self.assertRaisesRegex(worker.IsolationUnavailable, "namespace"):
                 worker.run_isolated([str(selected)], self.job, timeout=5)
         self.assertFalse(marker.exists())
@@ -198,6 +199,25 @@ subprocess.Popen([sys.executable, '-c',
             result = self.run_script(script)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout), [134217728, 32768, 2])
+
+    def test_process_count_limit_is_applied_inside_namespace(self):
+        script = "import json,resource,subprocess\nchildren=[]\ntry:\n for i in range(40): children.append(subprocess.Popen(['/bin/sleep','3']))\nexcept OSError:\n pass\nprint(json.dumps([resource.getrlimit(resource.RLIMIT_NPROC)[1],len(children)]))\nfor child in children: child.terminate(); child.wait()\n"
+        with mock.patch.object(worker, "MAX_PROCESSES", 8):
+            result = self.run_script(script)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        ceiling, children = json.loads(result.stdout)
+        self.assertEqual(ceiling, 8)
+        self.assertLess(children, 8)
+
+    def test_exec_does_not_inherit_ignored_file_size_signal(self):
+        try:
+            result = worker.run_isolated(["/bin/sh", "-c", "grep SigIgn /proc/$$/status"], self.job, timeout=5)
+        except worker.IsolationUnavailable as exc:
+            self.skipTest(str(exc))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        ignored = int(result.stdout.split()[-1], 16)
+        import signal
+        self.assertFalse(ignored & (1 << (signal.SIGXFSZ - 1)))
 
 
 if __name__ == "__main__":

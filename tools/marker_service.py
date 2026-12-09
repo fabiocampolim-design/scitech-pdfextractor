@@ -6,6 +6,7 @@ Requires Marker 2.0.0 / Surya 0.22.1 and a provisioned model directory. The
 registry supplies durable server/model paths; this launcher downloads nothing.
 """
 import argparse
+import http.client
 from contextlib import ExitStack
 import math
 import os
@@ -19,7 +20,7 @@ import time
 import urllib.error
 import urllib.request
 
-from engines import ArgumentParser, DEFAULT_TIMEOUT, validate_timeout
+from engines import ArgumentParser, inherited_timeout, validate_timeout, _process_tree, _signal_processes, _kill_process_tree
 
 
 def build_parser():
@@ -28,7 +29,7 @@ def build_parser():
     parser.add_argument("--models", required=True, type=Path, help="provisioned Surya model root (gguf, layout and cache)")
     parser.add_argument("--threads", type=int, default=2, help="CPU threads for layout and llama.cpp (default: 2)")
     parser.add_argument("--startup-timeout", type=float, default=120, help="seconds to wait per service (default: 120)")
-    parser.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT, help="seconds for services and extraction (default: 3600)")
+    parser.add_argument("--timeout", type=float, default=inherited_timeout(), help="seconds for services and extraction (default: 3600)")
     parser.add_argument("command", nargs=argparse.REMAINDER, help="-- followed by marker_single PDF --output_dir DIR and its options")
     return parser
 
@@ -39,14 +40,41 @@ def _free_port():
         return channel.getsockname()[1]
 
 
+def _owns_listener(process, port):
+    """Require a listening socket held by the launched service or its worker."""
+    if sys.platform != "linux":
+        raise RuntimeError("Marker listener ownership verification requires Linux")
+    inodes = set()
+    try:
+        for line in Path("/proc/net/tcp").read_text().splitlines()[1:]:
+            fields = line.split()
+            address, encoded_port = fields[1].split(":")
+            if (fields[3] == "0A" and int(encoded_port, 16) == port
+                    and address in ("0100007F", "00000000")):
+                inodes.add(fields[9])
+        if not inodes:
+            return False
+        for pid in _process_tree(process.pid):
+            for descriptor in Path(f"/proc/{pid}/fd").iterdir():
+                try:
+                    target = os.readlink(descriptor)
+                except OSError:
+                    continue
+                if target.startswith("socket:[") and target[8:-1] in inodes:
+                    return process.poll() is None
+    except (OSError, ValueError, IndexError):
+        return False
+    return False
+
+
 def _stop(process):
-    if process.poll() is None:
-        process.terminate()
-        try:
-            process.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            process.kill()
-            process.wait(timeout=5)
+    descendants = _process_tree(process.pid)
+    _signal_processes(descendants, signal.SIGTERM)
+    try:
+        process.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        pass
+    _kill_process_tree(process, descendants)
 
 
 def _output_directory(command):
@@ -97,10 +125,13 @@ def run(args):
                        FAST_LAYOUT_MODEL_CHECKPOINT=str(models / "layout"),
                        FAST_ORDER_MODEL_CHECKPOINT=str(models / "layout/order"),
                        OCR_ERROR_MODEL_CHECKPOINT=str(directories[-1]))
-    ports = {name: _free_port() for name in ("layout", "ocr_error", "llama")}
-    environment.update(FAST_LAYOUT_SERVER_URL=f"http://127.0.0.1:{ports['layout']}",
-                       OCR_ERROR_SERVER_URL=f"http://127.0.0.1:{ports['ocr_error']}",
-                       SURYA_INFERENCE_URL=f"http://127.0.0.1:{ports['llama']}/v1")
+    # The services and Marker itself must bypass proxies for their owned URLs.
+    for name in ("no_proxy", "NO_PROXY"):
+        environment[name] = ",".join(filter(None, (environment.get(name), "127.0.0.1", "localhost")))
+    health = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    ports = {}
+    url_names = {"layout": "FAST_LAYOUT_SERVER_URL", "ocr_error": "OCR_ERROR_SERVER_URL",
+                 "llama": "SURYA_INFERENCE_URL"}
     commands = {
         "layout": [sys.executable, "-m", "surya.fast_layout.server"],
         "ocr_error": [sys.executable, "-m", "surya.ocr_error.server"],
@@ -115,6 +146,10 @@ def run(args):
     # launcher and all workers together, even when SIGKILL prevents finally.
     with ExitStack() as stack:
         for name, service_command in commands.items():
+            # Pick the next port just before launch; previous services already
+            # own theirs. Health alone never proves who owns the new socket.
+            ports[name] = _free_port()
+            environment[url_names[name]] = f"http://127.0.0.1:{ports[name]}" + ("/v1" if name == "llama" else "")
             log_path = logs / (name + ".log")
             log = stack.enter_context(log_path.open("w", encoding="utf-8"))
             process = subprocess.Popen(service_command + ["--port", str(ports[name]), "--host", "127.0.0.1"],
@@ -124,15 +159,18 @@ def run(args):
             startup_end = min(deadline, time.monotonic() + args.startup_timeout)
             while process.poll() is None and time.monotonic() < startup_end:
                 try:
-                    with urllib.request.urlopen(f"http://127.0.0.1:{ports[name]}/health", timeout=0.5) as response:
-                        if response.status == 200:
-                            break
-                except (OSError, urllib.error.URLError):
+                    if _owns_listener(process, ports[name]):
+                        with health.open(f"http://127.0.0.1:{ports[name]}/health", timeout=0.5) as response:
+                            if response.status == 200 and _owns_listener(process, ports[name]):
+                                break
+                except (OSError, urllib.error.URLError, http.client.HTTPException):
                     pass
                 time.sleep(0.1)
             else:
                 raise RuntimeError(f"{name} service exited or timed out; inspect {log_path}")
             print(f"{name} healthy", flush=True)
+        if not all(_owns_listener(process, ports[name]) for name, process in services.items()):
+            raise RuntimeError("service listener ownership changed before extraction")
         extraction = subprocess.Popen(command, env=environment)
         stack.callback(_stop, extraction)
         while extraction.poll() is None:
@@ -151,7 +189,7 @@ def _interrupted(*_):
 
 def main(argv=None):
     args = build_parser().parse_args(argv)
-    previous = signal.signal(signal.SIGTERM, _interrupted)
+    previous = {sig: signal.signal(sig, _interrupted) for sig in (signal.SIGTERM, signal.SIGHUP)}
     try:
         return run(args)
     except (OSError, ValueError, RuntimeError) as exc:
@@ -160,7 +198,8 @@ def main(argv=None):
     except KeyboardInterrupt:
         return 130
     finally:
-        signal.signal(signal.SIGTERM, previous)
+        for sig, handler in previous.items():
+            signal.signal(sig, handler)
 
 
 if __name__ == "__main__":

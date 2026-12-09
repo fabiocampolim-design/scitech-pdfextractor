@@ -8,7 +8,7 @@ from pathlib import PurePosixPath
 import re
 from urllib.parse import unquote, urlsplit
 
-from postprocess import HTML_ATTRIBUTE, _destination_end
+from postprocess import HTML_ATTRIBUTE, _destination_end, markdown_spans
 
 
 TAG_BODY = r"""(?=[\s/>])(?:[^'"<>]|'[^']*'|"[^"]*")*>"""
@@ -16,7 +16,7 @@ PICTURE = r"<picture\b[^>]*>.*?</picture\s*>"
 HTML_TAGS = re.compile(r"<!--.*?(?:-->|\Z)|<(?P<name>[a-z][\w:-]*)" + TAG_BODY, re.I | re.S)
 TOKEN = re.compile(
     r"^ {0,3}(?P<fence>`{3,}|~{3,})[^\n]*\n.*?(?:^ {0,3}(?P=fence)[`~]*[ \t]*\r?$|\Z)"
-    r"|(?P<indent>^(?: {4}|\t)[^\n]*)|(?P<ticks>`+)(?!`)(?:(?!\n[ \t]*\n).)+?(?<!`)(?P=ticks)(?!`)"
+    r"|(?P<indent>^(?: {4}|\t)[^\n]*)|(?<![\\`])(?P<ticks>`+)(?!`)(?:(?!\n[ \t]*\n).)+?(?<!`)(?P=ticks)(?!`)"
     r"|<!--.*?(?:-->|\Z)|\\[^\n]"
     r"|^ {0,3}\[(?P<label>(?:\\.|[^\[\]\\\n])+)\]:[ \t]*(?:\n[ \t]*)?"
     r"|(?P<table><table\b[^>]*>.*?(?:</table\s*>|\Z))"
@@ -33,7 +33,7 @@ def label_key(label):
 
 
 def address(raw):
-    return html.unescape(re.sub(r"\\([^\w\s])", r"\1", raw))
+    return html.unescape(re.sub(r"\\([!-/:-@\[-`{-~])", r"\1", raw))
 
 
 def definitions(parts):
@@ -133,8 +133,16 @@ def html_images(text, start, end):
 
 
 def images(text, refs):
+    protected = iter((m.start(), m.end()) for m in markdown_spans(text)
+                     if m.lastgroup in ("inline", "display", "bracket"))
+    math_region = next(protected, None)
     pos = 0
     while match := TOKEN.search(text, pos):
+        while math_region and math_region[1] <= match.start():
+            math_region = next(protected, None)
+        if math_region and math_region[0] <= match.start() < math_region[1]:
+            pos = math_region[1]
+            continue
         pos = match.end()
         if match["indent"]:
             # Four spaces continue a list paragraph; they do not necessarily

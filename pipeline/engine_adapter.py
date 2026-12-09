@@ -5,7 +5,7 @@ from pathlib import Path
 import sys
 
 from extract import interpreter_mineru_binary, run_direct
-from engines import ArgumentParser, DEFAULT_TIMEOUT, validate_timeout
+from engines import ArgumentParser, inherited_timeout, validate_timeout
 
 
 def build_parser():
@@ -16,7 +16,7 @@ def build_parser():
     parser.add_argument("--lang", default="ch", help="MinerU OCR language hint (default: ch)")
     parser.add_argument("--retries", type=int, default=1, help="MinerU retries after a failed attempt (default: 1)")
     parser.add_argument("--no-blocks", action="store_true", help="omit the MinerU block sidecar")
-    parser.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT, help="seconds per engine attempt (default: 3600)")
+    parser.add_argument("--timeout", type=float, default=inherited_timeout(), help="seconds per engine attempt (default: 3600)")
     return parser
 
 

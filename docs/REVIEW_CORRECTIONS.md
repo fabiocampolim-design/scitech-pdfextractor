@@ -2,8 +2,12 @@
 
 The 7 December 2026 review contained 102 items. Each was independently checked
 before implementation. This record distinguishes repairs from qualified claims
-and intentional behavior. Changes belong to the unreleased development checkout;
+and intentional behavior. These corrections were included in the 0.11.0 release;
 the historical fixture floors and generated truth were not weakened.
+
+This records the first correction pass. The subsequent review found remaining
+variants; [second-pass corrections](SECOND_REVIEW_CORRECTIONS.md) supersede the
+behavior and coverage claims below where noted.
 
 Validation: 538 Python tests ran successfully with 3 expected optional skips;
 37 Chromium tests passed; seven fresh MinerU fixture extractions preserved the
@@ -51,7 +55,7 @@ Primary coverage: [engine tests](../tests/test_engines.py),
 
 | Item | Result |
 |---|---|
-| B01 | Producer and reader use LF coordinates consistently; control separators cannot shift removals or proposals. CRLF source bytes survive. |
+| B01 | Producer and reader use LF coordinates consistently; control separators cannot shift proposal locations. CRLF source bytes survive. |
 | B02 | Effective relevant environment and configuration files, including default MinerU JSON, affect reuse identity. Configured environment values are hashed in all saved definitions. |
 | B03 | Fallback evidence retains its actual producer; a later resume retries the primary engine. |
 | B04 | Intentional: an actual missing Markdown image is a delivery failure. Literal code examples already remain literal. |
@@ -151,7 +155,7 @@ Coverage: [isolated worker](../tests/test_isolated_worker.py), [real compiler te
 | F16 | Known low/zero metric floors and empty-truth conventions remain; missing/extra and structural diagnostics supplement them. No floor was lowered. |
 | F17 | Real lock contention and optional installed-skill consistency are checked. Existing provenance/undo tests were retained without internal-key-only assertions. |
 | G01 | Tested MinerU major and dependencies are pinned. |
-| G02 | Current checkout is explicitly unreleased after historical 0.10.0; no release/tag is manufactured. |
+| G02 | The corrections were subsequently included in 0.11.0. Annotated release tags are maintained in the public repository. |
 | G03 | Documentation guard scope is stated accurately. |
 | G04 | Current manual describes optional engines, maintained Linux workflow and current files; dated records are labeled. |
 | G05 | Portable launcher setup, interpreter examples, model acquisition and packaged services replace unpublished handoff assumptions. |

@@ -4,6 +4,8 @@ Historical review and repair record. The baseline hash below belongs to the
 private source history, not the sanitized public Git history. Current behavior
 is documented in [the manual](docs/USER_MANUAL.md) and [review corrections](docs/REVIEW_CORRECTIONS.md).
 
+Commit IDs in this record refer to private development history.
+
 1 December 2026 · Version 0.10.0 · `main` at `ec81ee0842adfb395d9614a4fd740384778f3e94`
 
 **The recovered extractor is worth preserving. Its most urgent defects can change scientific content or publish the wrong document while reporting success.** On a real paper, cleanup erased the author’s byline. On another, the comparison labeled a numerical error as agreement and hid the passage from the HTML review. Both failures can be tested with material already in the archive.
@@ -45,7 +47,7 @@ The reverse error occurs too. Comparing F02 with itself flags eight numerical di
 
 **Proposed acceptance check.** Flag each of the four cases above and pass the identical-input control. Bind numbers and units to their local expression, row and column. A tie should remain a tie. A recorded numeric conflict should always be visible.
 
-**Maintained Linux result.** The real D4 passage now records disagreement. The ordered reader exposes it alongside agreements. Position-sensitive table checks, signed quantities, missing formulas, ties and the identical-input controls have regression coverage. [Replay measurements](audits/whole-paper-review/comparison-replay.json)
+**Maintained Linux result.** The real D4 passage now records disagreement. The ordered reader exposes it alongside agreements. Position-sensitive table checks, signed quantities, missing formulas, ties and the identical-input controls have regression coverage. Replay measurements (private evidence not distributed)
 
 ### 4. Delivered Markdown loses its figures
 

@@ -1,6 +1,6 @@
 # SciTech PDF Extractor — User Manual
 
-Version 0.11.0, released 8 December 2026. Changes are listed in the
+Version 0.11.1, released 9 December 2026. Changes are listed in the
 changelog. This manual describes maintained workflows
 and their limitations. `tests/test_docs_guard.py` checks public CLI flags
 in their owning manual section and AGENTS entry.
@@ -39,7 +39,8 @@ Copy `engines.toml` to `~/.config/pdfextractor/engines.toml` (or the
 `pdfextractor/` directory under `$XDG_CONFIG_HOME`). Set each `[python]`
 entry to its environment's absolute interpreter path. Keep downloaded model
 snapshots and server binaries in durable locations recorded by the registry.
-For offline MinerU, its `[engines.environment]` sets `MINERU_MODEL_SOURCE`
+For offline MinerU, add an `[engines.environment]` table to the MinerU entry
+and set `MINERU_MODEL_SOURCE`
 to `local` and `MINERU_TOOLS_CONFIG_JSON` to a JSON file whose
 `models-dir.pipeline` points to the snapshot. Then use the configured route:
 
@@ -67,7 +68,8 @@ one to five minutes per paper on eight cores).
 For the fixture suite and the round-trip tools, install the Python dependencies
 in the environment whose interpreter runs the checks:
 `python -m pip install -r requirements.txt` (PyMuPDF, numpy). Also install
-TeX Live (`pdflatex`, `xelatex`), pandoc and Linux bubblewrap (`bwrap`). Without the rendering
+TeX Live (`pdflatex`, `xelatex`), pandoc, Linux bubblewrap (`bwrap`) and
+util-linux `prlimit`. Without the rendering
 tools the corresponding tests skip. If bubblewrap cannot provide isolation,
 round-trip rendering reports unavailable and does not run the compiler.
 
@@ -147,6 +149,12 @@ nonpositive sizes and incompatible `--raw` fail before output is created.
 Each invocation creates a separate permanent run for the original full PDF.
 Completed parts survive interruption and can be reused by the next
 `--resume` invocation. A partial book does not publish a successful draft.
+Independently verified blank source parts receive explicit empty checkpoints,
+without claiming an engine extraction. A wholly empty or placeholder-only
+reading cannot publish success. Missing contained image files, empty destinations
+and fragments remain literal with warnings stored in the part checkpoint and
+run evidence; source plates and other nonblank pages still need usable output.
+Paths escaping the part and nonregular asset files remain delivery failures.
 Opening its failed run in the reader shows its outcomes without launching
 a whole-book fallback; resume through the extraction CLI.
 The run records each part's actual producer, including reused parts. It
@@ -295,8 +303,9 @@ run to resume. If the source moved before the first review, supply
   source pages. Reviewed export requires approval of every section. Download
   the ZIP to carry the Markdown and its relative figure files together.
   State, source snapshot, assets and retry evidence live under the permanent
-  run's `review/` directory. Reviewed Markdown is also saved there with
-  its revision. The original extraction remains available alongside it.
+  run's `review/` directory. Downloads return the selected revision's bytes
+  without creating additional export files there. The original extraction
+  remains available alongside the review.
 
 A single-engine draft works immediately. To include independently extracted
 readings, supply `--alternative-run` once per completed run of the same PDF
@@ -396,7 +405,10 @@ line, whether it OCRs, the GPU memory it needs (`0` = runs on CPU), the
 licence of its weights and a dated benchmark. An engine whose environment or
 recorded binary is missing is listed as unavailable with the reason
 (`python tools/engines.py`); `all` skips it. Adding an engine means adding a
-table to that file.
+table to that file. Use `identity_environment = ["CUSTOM_VARIABLE"]` in an
+engine entry to fingerprint additional inherited settings affecting its output.
+Declared engine environment values are fingerprinted automatically, with secrets
+hashed. Relative MinerU config paths resolve against the user home.
 
 Registry runs use the settings in each engine’s command. This applies to
 comparisons and to a single registered engine such as `--engines mineru`.
@@ -418,7 +430,7 @@ Flags of `extract.py`:
 | `--quick` | pymupdf4llm instead of MinerU: no OCR, no formula or table recognition, near-instant |
 | `--lang` | MinerU OCR language hint (default `ch`, which covers English; see §6) |
 | `--retries` | automatic retries after a MinerU failure (default 1) |
-| `--timeout` | finite positive seconds per engine attempt, including each book part (default 3600); a timeout terminates that attempt's process group |
+| `--timeout` | finite positive seconds per engine attempt, including each book part (default 3600); timeouts, Ctrl+C, SIGTERM and SIGHUP terminate the attempt's process group and discoverable Linux descendants; nested adapters inherit the limit |
 | `--fallback` | after the retries, fall back to `--quick` instead of leaving the file unprocessed |
 | `--no-blocks` | do not write the `.blocks.json` sidecar |
 | `--raw` | deliver MinerU's Markdown untouched (no post-processing) |
@@ -470,8 +482,9 @@ expression. For example, a proposed change from `\text{m s}` to `\text{ms}`
 is held for review. In `costs $5 per unit; the parameter $2 x$`, cleanup
 preserves the price and surrounding words and formats the formula as `$2x$`.
 The prose pass composes common OT1 split accents in visible link text and
-image descriptions. In `![Mart´inez](figures/Mart´inez.png)`, the label
-becomes `Martínez` and the image still points to `figures/Mart´inez.png`.
+image descriptions. When independent OT1 evidence is present, `![Mart´inez](figures/Mart´inez.png)`
+can repair the label to `Martínez` while retaining its literal destination.
+Without that evidence the label remains available as a proposal.
 The same protection applies to reference-definition destinations, angle-bracket
 autolinks, plain HTTP(S) addresses, and HTML link and image addresses.
 When a draft is copied to a different directory, figure delivery can still
@@ -483,7 +496,13 @@ never composed across a word boundary. `latex` counts applied formula changes;
 preserved control characters contribute proposals, not successful repairs.
 A spacing tilde can also mean approximation. The draft keeps `˜N observations`
 and offers `Ñ` as a possible reading. Within words, cleanup still repairs
-split accents such as `S˜ao Paulo` → `São Paulo`.
+split accents such as `S˜ao Paulo` → `São Paulo`. Furniture and preserved
+control characters produce proposals; the legacy `furniture` and `controls`
+repair counters remain zero. Spacing acute/grave accents need independent
+OT1 evidence as well as a safe local context.
+Standalone scientific symbols and uppercase bases retain other spacing marks,
+including macrons, dots and circumflexes. Word-initial lowercase repairs need
+OT1 evidence and a continuing word; explicit superscript-ring Å is supported.
 
 Each post-processed MinerU run writes `<name>.cleanup.json`. Each suggestion
 contains the original reading, proposed replacement, reason and 1-based line
@@ -597,18 +616,21 @@ keeping one of three identical numbers gives one third occurrence recall.
 The report includes original, retained, missing and extra occurrence totals
 and counted missing/extra token strings. No original numbers means no
 occurrence recall score. Word recall still measures unique word types.
-The generated document has no automatic page numbers, so a generated footer
-cannot earn recall credit for an omitted measurement. Explicit document content
-still contributes to these whole-document counts.
+Automatic page numbering is suppressed, including on title pages. Raw TeX can
+explicitly restore it, and generated caption/equation counters and original-page
+furniture can still affect these whole-document counts.
 Never a pixel comparison of pages; see `docs/ROUNDTRIP.md` for why.
 
 Both render paths run third-party TeX and Markdown inside a Linux bubblewrap
-worker with no network and no private host files. Public system runtime
+worker with no network. Public system runtime
 files are read-only; only a fresh job directory is writable. Shell escape
 is disabled and compiler deadlines remain bounded. Public runtime mounts are
 readable; host home directories and private configuration are not mounted.
-Output capture is bounded, with address-space, CPU, file-size and monitored
-aggregate job limits. Missing or unusable
+Output capture and file sizes are bounded. Address-space and CPU limits are
+per process; util-linux `prlimit` applies a namespace-local process-count
+ceiling. Aggregate job bytes are monitored by polling, rather than a hard disk
+quota. Completed or failed compiler jobs and auto-created work roots are deleted;
+only the current formula PDF remains until measurement. Missing or unusable
 isolation produces an unavailable check. A private TeX installation whose
 runtime cannot be exposed safely also remains unavailable.
 
@@ -731,9 +753,11 @@ a case failed or its evidence changed. Later cases still run after a case
 error. A known wrong reading can pass this regression while remaining wrong.
 The report retains annotation authorship and whether human approval was
 recorded. Agent annotations do not count as human approval. Public automated
-tests use generated PDFs; private papers and labels are never bundled.
+tests use generated PDFs; private papers and labels are never bundled. A
+source-line label must match one unique nearby printed row and be covered by
+a prose location; separate columns and unlocated readings cannot prove an `ok` label.
 
-## 6. Known limitations (measured, 2026-09-02)
+## 6. Known limitations (fixtures and dated observations)
 
 - **Formulas can be wrong, not just ugly.** On the formula fixture MinerU
   lost the bra-ket bars and the second row of a 2×1 matrix in one of six
@@ -748,16 +772,18 @@ tests use generated PDFs; private papers and labels are never bundled.
 - **Ligatures.** An `ff` ligature lost a letter in a heading
   ("diferences"). Not repaired: no safe rule exists without a dictionary.
 - **Accents.** Repaired for the spacing-accent forms the fixtures produce
-  (18 of 19 words on the OT1 fixture, up from 1 of 19); a form not in the
-  table stays as extracted.
+  (19 of 19 words on the OT1 fixture). Ambiguous forms stay as extracted
+  with proposals; spacing acute/grave composition requires independent OT1
+  evidence and a safe local word context.
 - **Reading order and columns** are MinerU's; the fixtures show correct
   order on two-column text, real papers with floats may differ.
 - **No citation or reference structuring.** Reference lists come out as
   paragraphs. GROBID solves that problem, not this tool.
-- **First run needs the network** to download MinerU's models; nothing is
-  uploaded, ever, by this tool.
-- **Speed.** CPU: about one minute per page-dense scientific page on eight
-  cores; a GPU (see §2) is roughly ten times faster.
+- **Models must be provisioned.** MinerU defaults to downloading missing models.
+  The installation recipe pre-downloads a fixed snapshot and selects local
+  models so extraction can run offline.
+- **Speed.** CPU timing depends on page density and engine settings; see the
+  dated [Linux CPU measurements](LINUX_CPU_TEST.md).
 - **The element round trip over-flags real journal pages.** On a 1999
   Physical Review Letter (Times fonts, `array` environments) it flagged 13
   of 17 formulas that all compile and show no lost delimiter; the ink metric
@@ -765,8 +791,8 @@ tests use generated PDFs; private papers and labels are never bundled.
   (the lowest-scoring blocks first), not as a verdict; a character-level
   comparison (CDM-style) is on the roadmap.
 - **Only MinerU's `pipeline` backend.** Its `hybrid`/`vlm` backends are
-  more accurate but Linux-only and need 8 GB of GPU memory; they are not
-  wired in.
+  outside this wrapper's tested configuration. Hardware requirements and
+  extraction behavior for those backends are not certified here.
 - **Marker and Docling** are optional registered engines for comparisons and
   reader retries. The historical automatic merge experiment under
   `docs/experiments/ensemble` is separate from the maintained product.
@@ -775,14 +801,20 @@ tests use generated PDFs; private papers and labels are never bundled.
 
 ```
 pipeline/extract.py            the CLI
-pipeline/environment.yml       conda env spec (mineru + pymupdf4llm + pdfplumber)
+pipeline/environment.yml       pinned conda CPU stack (MinerU, PyMuPDF, NumPy, PyTorch)
 pipeline/setup.ps1             historical Windows setup
 pipeline/review.py             local whole-paper reader
 tools/run_storage.py           permanent source/run histories and shortcuts
 tools/book_extract.py          verified page-part checkpoints and assembly
 tools/book_cleanup.py          joined cleanup evidence with delivered locations
 tools/pdf_regions.py           source-local native/raster retry evidence
+tools/review_document.py       builds ordered readings and source locations
+tools/review_lines.py          source-local omission and moved-line evidence
 tools/review_state.py          revision-checked decisions, undo and exports
+tools/review_figures.py        figure occurrences and packaged assets
+tools/review_undo.py           saved reversible action fields
+tools/figure_links.py          image URL delivery and rebasing
+tools/isolated_worker.py       fail-closed TeX/Pandoc worker
 review_ui/                     offline browser interface and bundled libraries
 tools/latexnorm.py             canonical + pretty LaTeX
 tools/score.py                 fixture scorer

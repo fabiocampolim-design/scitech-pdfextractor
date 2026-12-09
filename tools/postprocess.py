@@ -6,8 +6,8 @@
         [--no-latex] [--no-accents] [--no-furniture] [--no-entities] [--report]
 
 Cleanup uses the raw Markdown and, when available, MinerU's ordered blocks.
-Confirmed furniture occurrences can be removed. Literal scientific content
-is retained when a proposed edit needs review. Each proposal has its raw
+Furniture matches and control bytes are retained as review proposals.
+Literal scientific content is retained when a proposed edit needs review. Each proposal has its raw
 Markdown line number, original reading, proposed replacement and reason.
 The extractor saves proposals in <name>.cleanup.json beside the draft.
 """
@@ -78,6 +78,12 @@ FURNITURE_TYPES = {"header", "footer", "page_number"}
 MARGIN_PERMILLE = 120
 
 
+def _trailing_currency(md, span):
+    """Two amounts may put their dollar sign after the printed number."""
+    return (bool(span.start() and md[span.start() - 1].isdigit())
+            and bool(re.fullmatch(r"\s*[A-Za-z]+(?:\s+[A-Za-z]+)*\s+\d+(?:[.,]\d+)*", span[0][1:-1])))
+
+
 def _price_before_opener(md, span):
     """Identify a price whose apparent closing dollar starts the next expression."""
     body = span[0][1:-1]
@@ -106,6 +112,9 @@ def _price_before_opener(md, span):
 
 def markdown_spans(md, pattern=SPANS, pos=0):
     while match := pattern.search(md, pos):
+        if match.lastgroup == "inline" and _trailing_currency(md, match):
+            pos = match.end()
+            continue
         if match.lastgroup == "inline" and _price_before_opener(md, match):
             # Skip just the price's dollar. Let the scanner see subsequent
             # code, math and other protected spans at their original offsets.
@@ -191,7 +200,7 @@ def _propose(records, line, original, proposed, reason):
     records.append(dict(line=line, original=original, proposed=proposed, reason=reason))
 
 
-def _prose(text, line, accents, report, remove):
+def _prose(text, line, accents, report, remove, ot1_evidence=False):
     """Repair split accents in prose and defer ambiguous symbols."""
     result = []
     for piece in text.splitlines(keepends=True):
@@ -216,12 +225,43 @@ def _prose(text, line, accents, report, remove):
                 gap = piece[m.end(1):m.start(2)].replace("</sup>", "")
                 separated = bool(re.search(r"\s", gap))
                 inside_word = before.isalpha() and not separated
-                apostrophe = (mark in "´\u02ca'" and inside_word and base.lower() == "s"
-                              and not piece[m.end():m.end() + 1].isalpha())
-                if separated or before.isdigit() or apostrophe:
+                prefix = re.search(r"[^\W\d_]+$", piece[:m.start()])
+                prefix = prefix[0] if prefix else ""
+                suffix = re.match(r"[^\W\d_]*", piece[m.end():])[0]
+                # Local apostrophes, elisions, primes and quotation marks stay
+                # ambiguous even in a document with genuine OT1 accents.
+                elisions = {"l", "d", "j", "n", "c", "s", "t", "m", "qu", "dell", "all", "nell",
+                            "dall", "sull", "un", "quest", "o", "i", "y"}
+                contraction = (base + suffix).casefold() in {"s", "t", "re", "ve", "ll", "d", "m"}
+                quoted = bool(suffix and piece[m.end() + len(suffix):].startswith(mark))
+                apostrophe_mark = mark in "´\u02ca`\u02cb'"
+                local_ambiguity = (not inside_word or base.isupper() or prefix.casefold() in elisions
+                                   or contraction or quoted or (len(prefix) <= 2 and len(base + suffix) <= 2)
+                                   or (len(prefix) == 1 and prefix.islower() and base != "ı")
+                                   or (apostrophe_mark and base not in "aeiouıAEIOU"))
+                explicit = m[0].startswith("\\") and mark in "'\""
+                needs_evidence = apostrophe_mark and not explicit and not ot1_evidence
+                if separated or before.isdigit() or quoted or (apostrophe_mark and local_ambiguity) or needs_evidence:
                     _propose(report["suggestions"], line, m[0], composed,
-                             "The mark may be an apostrophe, prime or separate scientific symbol.")
+                             "The mark may be an apostrophe, prime or separate scientific symbol. Verify the source accent.")
                     return m[0]
+                if not apostrophe_mark and not explicit:
+                    # A spacing mark before an isolated variable or uppercase
+                    # scientific symbol does not prove a missing accent.
+                    latin_prefix = bool(re.fullmatch(r"[A-Za-z]+", prefix))
+                    intraword = (inside_word and latin_prefix and base.islower()
+                                 and (len(prefix) >= 2 or (prefix.isupper() and bool(suffix))))
+                    # Raw OT1 can split two consecutive accents in Educação;
+                    # the preceding cedilla is part of that same word.
+                    if mark == "˜" and re.search(r"[A-Za-z]{2,}¸[cC]$", piece[:m.start()]):
+                        intraword = base.islower() and bool(suffix)
+                    word_initial = (not prefix and ot1_evidence and base.islower()
+                                    and len(suffix) >= 2 and suffix.islower())
+                    attached_ring = bool(re.fullmatch(r"<sup>\s*˚\s*</sup>A", m[0]))
+                    if not (intraword or word_initial or attached_ring):
+                        _propose(report["suggestions"], line, m[0], composed,
+                                 "The spacing mark may modify a scientific symbol rather than form an accented word.")
+                        return m[0]
                 if mark == "˜":
                     # In Pe˜na and Educa¸c˜ao the base and the following letter
                     # continue a word. A standalone ˜N can mean approximately N.
@@ -291,17 +331,28 @@ def _furniture_lines(md: str, blocks, suggestions) -> set[int]:
 
 
 def strip_furniture(text: str, blocks: list[dict] | None) -> tuple[str, int]:
+    """Compatibility helper: furniture removal is reserved; retain all text."""
     remove = _furniture_lines(text, blocks, [])
     return "\n".join(line for i, line in enumerate(text.split("\n"), 1) if i not in remove), len(remove)
 
 
 def _clean_spans(md, latex, accents, entities, suggestions=None, remove=()):
+    # controls and furniture retain their public counter names, reserved at
+    # zero while these edits require explicit review.
     report = dict(latex=0, accents=0, entities=0, controls=0,
                   suggestions=suggestions if suggestions is not None else [])
+    # Dotless i after an accent or a split cedilla are independent OT1
+    # extraction cues. Count prose only: code, math and addresses are literal.
+    prose_parts, cursor = [], 0
+    for _, start, end in _cleanup_spans(md):
+        prose_parts.append(md[cursor:start])
+        cursor = end
+    prose_parts.append(md[cursor:])
+    ot1_evidence = bool(re.search(r"[´`\u02ca\u02cb]ı|¸[cC]", "".join(prose_parts)))
     out, pos, line = [], 0, 1
     for kind, start, end in _cleanup_spans(md):
         prose = md[pos:start]
-        out.append(_prose(prose, line, accents, report, remove))
+        out.append(_prose(prose, line, accents, report, remove, ot1_evidence))
         line += prose.count("\n")
         original = value = md[start:end]
         if kind == "destination" and line in remove:
@@ -325,7 +376,7 @@ def _clean_spans(md, latex, accents, entities, suggestions=None, remove=()):
         out.append(value)
         line += original.count("\n")
         pos = end
-    out.append(_prose(md[pos:], line, accents, report, remove))
+    out.append(_prose(md[pos:], line, accents, report, remove, ot1_evidence))
     return "".join(out), report
 
 
@@ -366,7 +417,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("-o", "--out", type=Path, help="output file (default: overwrite the input)")
     ap.add_argument("--no-latex", action="store_true", help="keep the formula model's token spacing")
     ap.add_argument("--no-accents", action="store_true", help="do not repair split accents")
-    ap.add_argument("--no-furniture", action="store_true", help="do not remove repeated page furniture")
+    ap.add_argument("--no-furniture", action="store_true", help="do not propose repeated page furniture for review")
     ap.add_argument("--no-entities", action="store_true", help="do not unescape HTML entities in formulas")
     ap.add_argument("--report", action="store_true", help="print the per-pass counts as JSON")
     return ap

@@ -1,5 +1,5 @@
 {
-  "project_version": "0.10.0",
+  "recorded_with_version": "0.10.0",
   "recorded_date": "2026-12-08",
   "source_fixture": "tests/fixtures/pdf/F01_formulas.pdf",
   "source_sha256": "17e8f830b506127e6d604d5087dac3ba74ee838f32df58515365b0b0bdd89189",

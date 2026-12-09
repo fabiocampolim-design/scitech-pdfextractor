@@ -3,8 +3,7 @@
 """Playbook rule 15: the suite guards the docs.
 
 Checks the public CLI inventory in its own AGENTS.md entry and manual section,
-plus the README's selftest pointer,
-or when the SKILL.md copy claims a device the code cannot know.
+the README's selftest pointer, and device claims in the agent skill.
 """
 import os
 import re
@@ -60,7 +59,7 @@ class FlagsDocumented(unittest.TestCase):
                                       capture_output=True, text=True, timeout=30)
                 self.assertEqual(proc.returncode, 0, proc.stderr)
                 option_lines = "\n".join(line for line in proc.stdout.splitlines() if line.lstrip().startswith("-"))
-                flags = set(re.findall(r"--[a-z][a-z-]*", option_lines)) - {"--help"}
+                flags = set(re.findall(r"--[a-z](?:[a-z-]*[a-z])?(?![\w-])", option_lines)) - {"--help"}
                 entry = next((line for line in agents.splitlines() if line.startswith("|") and f"`{path}`" in line), "")
                 if path.startswith("bench/") and path != "bench/check_release.py":
                     entry = next(line for line in agents.splitlines() if line.startswith("| `bench/`"))
@@ -71,8 +70,9 @@ class FlagsDocumented(unittest.TestCase):
                 following = re.search(r"(?m)^#{1," + str(level) + r"} ", manual[start.end():])
                 section = manual[start.end():start.end() + following.start()] if following else manual[start.end():]
                 for flag in flags:
-                    self.assertIn(flag, entry, f"{path}: {flag} missing from its AGENTS.md entry")
-                    self.assertIn(flag, section, f"{path}: {flag} missing from its manual section")
+                    pattern = re.escape(flag) + r"(?![\w-])"
+                    self.assertRegex(entry, pattern, f"{path}: {flag} missing from its AGENTS.md entry")
+                    self.assertRegex(section, pattern, f"{path}: {flag} missing from its manual section")
 
 
 class HonestyRules(unittest.TestCase):

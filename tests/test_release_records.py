@@ -74,6 +74,17 @@ class ReleaseRecordTests(unittest.TestCase):
         path.write_text("[" * 2000 + "0" + "]" * 2000)
         self.assertTrue(self.check()["errors"])
 
+    def test_oversized_json_integer_is_a_case_error(self):
+        path, _ = self.saved_run()
+        path.write_text('{"integer":' + "9" * 5000 + '}')
+        self.assertTrue(self.check()["errors"])
+
+    def test_oversized_heading_integer_is_a_case_error(self):
+        path, _ = self.saved_run(case="F05_furniture_twocol")
+        (path.parent / "F05_furniture_twocol.md").write_text("# " + "9" * 5000 + " Section\n")
+        (self.inputs / "F05_furniture_twocol.json").write_text("{}")
+        self.assertTrue(self.check(case="F05_furniture_twocol")["errors"])
+
     def test_unpaired_surrogates_cannot_abort_the_matrix_or_its_json_output(self):
         path, record = self.saved_run()
         for field in ("run_id", "sha256", "status", "engine", "review_status", "markdown"):

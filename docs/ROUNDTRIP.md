@@ -107,20 +107,26 @@ totals and missing/extra token counts expose the difference. Neither metric
 establishes that a value remains in the right paragraph or table cell.
 Word recall measures unique word types. Never a pixel comparison of pages.
 Automatic page numbering is disabled so a generated footer cannot replace a
-dropped measurement in the recall counts. Image handling follows the shared
+dropped measurement in the recall counts, including title pages. Raw TeX
+can explicitly restore numbering, and generated equation/caption counters or
+source-page furniture can still affect these whole-document counts. Image handling follows the shared
 Markdown image inventory; a render remains subject to the isolated worker.
 
-Both render checks use Linux bubblewrap (`bwrap`). The compiler receives a
-fresh job directory, read-only public runtime files, no network and no
-private host files. Shell escape is disabled; formula and document jobs
+Both render checks use Linux bubblewrap (`bwrap`) and util-linux `prlimit`. The compiler receives a
+fresh job directory, read-only public runtime files and no network. Shell escape is disabled; formula and document jobs
 retain their process deadlines. If isolation is unavailable, the check is
 unavailable and the host compiler is not used as a fallback. TeX Live and
 Pandoc must be installed in locations the worker can access safely.
 Public runtime mounts are readable; host home directories and private
-configuration are not mounted. Compiler output capture, memory, CPU and file
-sizes are bounded, and an aggregate job-size monitor stops excessive output.
+configuration are not mounted. Compiler capture and file sizes are bounded;
+address-space and CPU limits apply per process, with a per-user process-count
+ceiling applied inside the namespace. These are not aggregate cgroup memory
+or CPU quotas. A job-size monitor stops excessive output.
 The monitor is polling, so it is not a hard filesystem quota. Raw TeX remains
-supported inside this boundary.
+supported inside this boundary. Jobs are removed after success or failure;
+only the current formula PDF survives until measurement. Thus formulas do
+not accumulate compiler output across a run. Auto-created work directories
+are also deleted; a supplied `--work` directory is kept without job contents.
 
 Run the checks with a Python interpreter that has `requirements.txt`
 installed, including PyMuPDF and NumPy. Equation scores and flags use

@@ -1,0 +1,104 @@
+{
+  "date": "2026-12-08T19:10:18+00:00",
+  "base_commit": "730ccbf19a816636ceb469ac048bdbd1d365892c",
+  "state": "uncommitted working tree",
+  "unittest": {
+    "run": 611,
+    "passed": 608,
+    "skipped": 3,
+    "seconds": 389.916,
+    "environment": "Long TMPDIR and explicit inherited PDFEXTRACT_REGISTRY pointing to shipped registry",
+    "optional_skips": [
+      "Optional installed pdf-extract skill absent",
+      "Private canonical publication checker absent",
+      "Opt-in live suite disabled; seven fresh extractions verified separately"
+    ]
+  },
+  "browser": {
+    "passed": 37,
+    "failed": 0
+  },
+  "compilers": {
+    "passed": 52,
+    "skipped": 0,
+    "failed": 0
+  },
+  "fixture_refresh": {
+    "count": 7,
+    "mineru": "3.4.5",
+    "reported_cuda_available": false,
+    "fixtures": [
+      {
+        "id": "F01_formulas",
+        "run_id": "20261208T185543.119217Z-1d3463b003ce42e6882c66a2913ca28f",
+        "source_sha256": "17e8f830b506127e6d604d5087dac3ba74ee838f32df58515365b0b0bdd89189",
+        "delivered_sha256": "ac7d02eb4a21e79c37b2fa44f1d8af167fa9000d8626dd80e9a07390f7112a84",
+        "raw_sha256": "ed7b233a604067f00b152834b44ee71b59bd214702e2f8dd9181c947c2453049",
+        "truth_sha256": "7cb729ab11016c35b894de70aa9a8e9d2c1609db7b15691503b3e28703760fbd"
+      },
+      {
+        "id": "F01_formulas_scan",
+        "run_id": "20261208T185645.912155Z-5fa67a46a608466ab1ec87e2821a9f86",
+        "source_sha256": "533d795e9aec577b0a8a65acd2178f074604cdf052a742841ec698f3a166f06b",
+        "delivered_sha256": "e2e6184c1d3aa797f9cda10944559c8ee58f0b23532886db49f9f9005b84f554",
+        "raw_sha256": "e35b1fb961ec03efdaf7ccf9ca0c65365bbb1bac7e9935cc8cf4c181e7b7d97f",
+        "truth_sha256": "314ff08efd9e1741c58ce7d919633a1b83acc648b3122181899b20ef33258650"
+      },
+      {
+        "id": "F02_tables",
+        "run_id": "20261208T185749.724366Z-6930a3b46e6f4778b81c075b2ea4ae74",
+        "source_sha256": "f5ab94f61a8bbd1e7815627ea2282fec44efe03223520858540909e091b2a9b3",
+        "delivered_sha256": "dc8abf40c27b2cb79c3db4cd6ad3414ef0c6e13783017fb3fdbfa0c956eac0ce",
+        "raw_sha256": "38a1979f88a8ed113fc09cab24e564e76028298aabe04dbc0121c57cfafc9bcc",
+        "truth_sha256": "e1bea2d7f57b7047e2e3e143b2c30b80a81927903cabb37dbe7b13e1d72776a9"
+      },
+      {
+        "id": "F03_accents_ot1",
+        "run_id": "20261208T185828.081034Z-ef3e129203ef4e4ea0d81c41376019de",
+        "source_sha256": "d392f6bf5c96a748bf1eeb928ffcfc5dff4edfeb977dbefac630336ee92fd984",
+        "delivered_sha256": "5bcf77c64f5fbc9eea18de5794d0b90bc6b9bd1d371ce9483748e7afa1e047ea",
+        "raw_sha256": "6fd2bef318d168724a369a7703c9ababac57f9ce4f3193a18bee7048e8240b4b",
+        "truth_sha256": "c3eaad40be19e1ca5c1c6705b2cf8c91bf270121bb691563144668f7b898a4bb"
+      },
+      {
+        "id": "F03b_accents_t1",
+        "run_id": "20261208T185901.467975Z-8b5c3eb009c64389aa0dade0d949dc68",
+        "source_sha256": "df39d98ca9353cbf1cb3948221e76460e8e69f2e37c9e3f9b8825f4bef4088e5",
+        "delivered_sha256": "f6edd12d49535e961b1188db79a9b0ccdc5781e6ec2ecc1bef14bf2e28fefaf2",
+        "raw_sha256": "f9753d7c6365437cc91cea7b7dd4db8ee63a410bb9c1588e3f7749fee35c5b2d",
+        "truth_sha256": "3a77e858ade294f61558decc4ccd0dca5a739cb555bb5d6560f3077d73d5a3fe"
+      },
+      {
+        "id": "F04_greek_table",
+        "run_id": "20261208T185933.861277Z-01f8301a11e5431fa995be5aa64b680d",
+        "source_sha256": "a313c87f3fb1742ca576b2be110972bd4b4cb637a2e0218b0d3f78a47d0d9a29",
+        "delivered_sha256": "05eda967ced0116bb1f72d88091d825dbe1e3214abdb4c850ae0e2dffa8b62b3",
+        "raw_sha256": "b0c404e2acd22ab0fab8e1d9e85004045ab20736d1b3c4d8c3a77cb32a9d3f4b",
+        "truth_sha256": "76c0993382cca6df30a04873823639f7d011d431eab2dc789925d9db83b29a0f"
+      },
+      {
+        "id": "F05_furniture_twocol",
+        "run_id": "20261208T190022.116403Z-624f36c98075476ca7c7088860450e08",
+        "source_sha256": "f2233ea7697e07224a2865548bffe68300ab0564ee5dd0905d8d42531566b808",
+        "delivered_sha256": "8de05082767eb0803e7d199ed6964c670341b84eea8c52d140e07dd946fb2a7b",
+        "raw_sha256": "786f540ace6082e9c3d094f389292dba02cad30b86052e3f463fdbf03ec1fdcd",
+        "truth_sha256": "a3e1d0827373a9ed24aacc098c56aaa97dd7f794b5236f576b5a77cd6a7685e7"
+      }
+    ]
+  },
+  "pyflakes": "passed: pipeline tools tests docs scripts bench",
+  "fixture_spec_check": "passed",
+  "manual": "strict HTML/PDF build passed",
+  "citation": "CFF 1.2.0 schema validation passed",
+  "floors_unchanged": {
+    "tests/fixtures/floors.json": "3b3d395bf4df157056abf21a39f727f6b15662bf9bf60ed2ead8edda4fe7aee3",
+    "tests/fixtures/formula_occurrence_floors.json": "3f510d82559b08136f6555909b8cb8d494aa465db2cf8f2748f11da075a5b41d"
+  },
+  "independent_review": "No remaining actionable correctness findings after rechecking three integration findings",
+  "not_exercised": [
+    "Fresh Docling/Marker/Quick release matrix",
+    "Physical keyboard hardware",
+    "Clean conda installation",
+    "Private paper labels"
+  ]
+}

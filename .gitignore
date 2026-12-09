@@ -3,6 +3,8 @@
 audits/
 # Local reviewer reports/probes can contain private machine and input evidence.
 /reviews/
+# Local comparison notes and chat transcripts.
+/docs/manual/
 # Independent checkout used for public GitHub history; kept inside this workspace.
 /public/
 .playwright-mcp/

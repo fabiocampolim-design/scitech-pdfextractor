@@ -23,7 +23,7 @@ $$
 With a flux θ per plaquette the two bands are
 
 $$
-E_ \pm (q) = -2K \cos q \cos \theta \pm \sqrt{4K^2 \sin^2q \sin^2 \theta+\left[M+2Kr \cos q \right]^2} \tag{3}
+E_ \pm (q) = -2K \cos q \cos \theta \pm \sqrt{4K^2 \sin^{2}q \sin^2 \theta+\left[M+2Kr \cos q \right]^2} \tag{3}
 $$
 
 and the end state decays into the chain as
@@ -37,7 +37,7 @@ $$
 On a uniform grid with spacing h the second derivative is approximated by
 
 $$
-{\frac{\partial^2 \psi}{\partial x^2}} = \sum_{n = -N}^NC_n \psi(x_i + nh) + O \left(h^{2N+2}\right) \tag{5}
+{\frac{\partial^2 \psi}{\partial x^2}} = \sum_{n = -N}^{N}C_n \psi(x_i + nh) + O \left(h^{2N+2}\right) \tag{5}
 $$
 
 which turns the time-dependent equation

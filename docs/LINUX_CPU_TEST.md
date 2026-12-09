@@ -42,12 +42,12 @@ the source crop alongside a reviewer's figure description. [Source plot](../benc
   Markdown and 18 in the MinerU block lists. A separate MinerU + Quick plot
   run verified all 14 tested views of the Markdown and block lists from both
   the permanent directory and the output shortcuts.
-- **Eight archived papers.** Replaying their existing MinerU output through
+- **Eight archived papers (private evidence, not distributed or publicly reproducible).** Replaying their existing MinerU output through
   the repaired collector and cleanup restored all 68 previously broken
   Markdown image links. All 227 image paths in the delivered block lists
   also opened. This replay used temporary Linux copies. The four-engine test
   above used fresh extractions.
-- **Cleanup.** On the archived Shockley paper, the raw byline and repaired
+- **Cleanup (private evidence, not distributed).** On the archived Shockley paper, the raw byline and repaired
   draft both contain the author on line 3. The historical draft dropped it.
   The repair also preserves literal unit spacing and empty formula arguments.
   Ambiguous cleanup suggestions carry the original reading and its source

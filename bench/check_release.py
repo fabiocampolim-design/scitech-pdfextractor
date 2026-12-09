@@ -57,7 +57,7 @@ def read_json(path):
             elif isinstance(value, list):
                 pending.extend(value)
         return data
-    except (json.JSONDecodeError, RecursionError, UnicodeError) as exc:
+    except (ValueError, RecursionError, UnicodeError) as exc:
         raise EvidenceError(f"Invalid JSON in {path.name}: {exc}") from exc
 
 
@@ -161,7 +161,7 @@ def check_case(inputs, runs, engine, case):
     row = dict(engine=engine, case=case, errors=[])
     try:
         check_evidence(inputs, runs, engine, case, row)
-    except EvidenceError as exc:
+    except (EvidenceError, ValueError, RecursionError) as exc:
         row["errors"].append(str(exc))
     return row
 

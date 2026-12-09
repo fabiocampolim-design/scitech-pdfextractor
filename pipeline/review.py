@@ -47,8 +47,11 @@ def make_server(review, port):
         def local(self):
             host = self.headers.get("Host", "")
             hosts = {f"{h}:{self.server.server_port}" for h in ("127.0.0.1", "localhost")}
+            navigation = (self.command == "GET" and urlsplit(self.path).path == "/" and
+                          self.headers.get("Sec-Fetch-Mode") == "navigate" and
+                          self.headers.get("Sec-Fetch-Dest") == "document")
             return (host in hosts and self.headers.get("Origin", "http://" + host) == "http://" + host
-                    and self.headers.get("Sec-Fetch-Site") != "cross-site")
+                    and (self.headers.get("Sec-Fetch-Site") in (None, "none", "same-origin") or navigation))
 
         def do_GET(self):
             if not self.local():

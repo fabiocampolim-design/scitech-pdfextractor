@@ -199,7 +199,7 @@ in its run record. Ambiguous filenames use their permanent run paths.
   Other engines can supply less geometry; uncertain locations stay visible
   for review. Markdown has no coordinates; the sidecar does.
 - **Accents repaired** where the PDF's text layer split them (OT1 fonts):
-  `Mart´ınez` → `Martínez`. Measured: 18 of 19 words on the OT1 fixture,
+  `Mart´ınez` → `Martínez`. Measured: 19 of 19 words on the OT1 fixture,
   up from 1 of 19 raw. A spacing tilde in `˜N observations` can mean
   “approximately N.” The draft keeps `˜N` and the reader offers `Ñ` for review.
 - **Cleanup evidence**. The draft retains scientific readings that need a human
@@ -253,8 +253,8 @@ for every selected PDF before publishing the baselines and scores together.
 | formulas (6 display, 17 inline) | 0.91 | 0.67 | – | 0 | 0.64 / 0.52 | – |
 | the same page as a scan (no text layer) | 0.91 | 1.00 | – | 0 | 0.64 / 0.52 | – |
 | tables: booktabs, numeric, rowspan/colspan | 1.00 | 1.00 | – | 0 | 1.00 / 1.00 | 1.00 / 1.00 |
-| accents, OT1 fonts (raw → post-processed) | 0.80 → 0.98 | 1.00 | **0.05 → 0.95** | 0 | – | – |
-| accents, T1 fonts | 0.98 | 1.00 | 0.95 | 0 | – | – |
+| accents, OT1 fonts (raw → post-processed) | 0.81 → 1.00 | 1.00 | **0.05 → 1.00** | 0 | – | – |
+| accents, T1 fonts | 1.00 | 1.00 | 1.00 | 0 | – | – |
 | Greek symbol table | 0.91 | 1.00 | – | 0 | 0.64 / 0.43 | **0.39 / 0.00** |
 | two columns, running header/footer, figure, list | 0.97 | 1.00 | – | 0 | 0.51 / 0.40 | – |
 
@@ -351,6 +351,11 @@ its code and downloaded models retain their upstream terms. These dependency
 licences are separate from this repository's original code. You may use, modify and redistribute this
 project, including commercially, provided the licence and notice travel
 with it; contributions are accepted under the same terms (section 5).
+
+The local reader and book slicing also require PyMuPDF. MinerU's
+[additional terms](https://github.com/opendatalab/MinerU/blob/master/LICENSE.md)
+include commercial MAU/revenue thresholds, online-service attribution and
+termination provisions; consult those terms for the installed version.
 
 ### Disclaimer
 

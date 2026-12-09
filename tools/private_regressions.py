@@ -53,11 +53,12 @@ def line_key(text):
     return re.sub(r"[\W_]+", "", unicodedata.normalize("NFKC", text).casefold())
 
 
-def source_rows(lines, page, box):
+def source_rows(lines, page, box, page_width=1000):
     """Verify printed rows even when PDF links split one row into native lines.
 
     All contributing pieces must be contained in the inspected crop and share
-    a vertical band. This is derived evidence, never text inserted in a reading.
+    a vertical band and a short horizontal gap. This is derived evidence,
+    never text inserted in a reading. Coordinates here are per mille.
     """
     crop = pymupdf.Rect(box)
     selected = [line for line in lines if line["page"] == page and line_key(line["text"])
@@ -67,9 +68,12 @@ def source_rows(lines, page, box):
         rectangle = pymupdf.Rect(line["bbox"])
         matches = []
         for row in rows:
-            anchor = row[0]["bbox"]
+            anchor = list(pymupdf.Rect(row[0]["bbox"]))
+            for part in row[1:]:
+                anchor = list(pymupdf.Rect(anchor) | pymupdf.Rect(part["bbox"]))
             overlap = min(rectangle.y1, anchor[3]) - max(rectangle.y0, anchor[1])
-            if overlap >= 0.6 * min(rectangle.height, anchor[3] - anchor[1]):
+            if (overlap >= 0.6 * min(rectangle.height, anchor[3] - anchor[1]) and
+                    rectangle.x0 >= anchor[2] - 2 and rectangle.x0 - anchor[2] <= page_width * 0.06):
                 matches.append(row)
         if len(matches) == 1:
             matches[0].append(line)
@@ -134,6 +138,12 @@ def evaluate_case(root, case):
                     if len(sources) != 1:
                         raise ValueError("A line label must identify a unique source line inside its crop.")
                     source = sources[0]
+                    covered = any(item["kind"] in ("para", "list") and any(
+                        loc["page"] == source["page"] and
+                        pymupdf.Rect(loc["bbox"]).contains(pymupdf.Rect(source["bbox"]))
+                        for loc in item["locations"]) for item in items)
+                    if not covered:
+                        raise ValueError("A line label is unchecked: no prose location covers its source row.")
                     matched = [kind for kind in ("missing", "moved") if any(
                         entry["page"] == source["page"] and
                         pymupdf.Rect(entry["bbox"]).intersects(pymupdf.Rect(source["bbox"])) and

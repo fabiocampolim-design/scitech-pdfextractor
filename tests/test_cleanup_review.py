@@ -16,6 +16,9 @@ sys.path.insert(0, str(ROOT / "tools"))
 from extract import postprocess_output
 from postprocess import process
 
+OT1_SOURCE = "Fran¸cois.\n\n"
+OT1_DELIVERED = "François.\n\n"
+
 
 class CleanupReviewTests(unittest.TestCase):
     def test_spacing_tilde_readings_stay_literal_and_have_line_numbered_accent_choices(self):
@@ -56,9 +59,9 @@ class CleanupReviewTests(unittest.TestCase):
         ]
         for source in cases:
             with self.subTest(source=source):
-                cleaned, report = process(source.replace("LABEL", "Mart´inez") + "\n")
-                self.assertEqual(cleaned, source.replace("LABEL", "Martínez") + "\n")
-                self.assertEqual(report["accents"], 1)
+                cleaned, report = process(OT1_SOURCE + source.replace("LABEL", "Mart´inez") + "\n")
+                self.assertEqual(cleaned, OT1_DELIVERED + source.replace("LABEL", "Martínez") + "\n")
+                self.assertEqual(report["accents"], 2)
                 self.assertEqual(report["pending_review"], 0)
                 self.assertEqual(report["latex"], 0)
 
@@ -79,18 +82,19 @@ class CleanupReviewTests(unittest.TestCase):
             asset.parent.mkdir()
             with pymupdf.open(ROOT / "bench" / "fixtures" / "plot_trial.pdf") as pdf:
                 pdf[0].get_pixmap(dpi=36).save(asset)
-            original = "![Mart´inez](images/Mart´inez.png)\n"
+            original = OT1_SOURCE + "![Mart´inez](images/Mart´inez.png)\n"
             (run / "paper.md").write_text(original)
             postprocess_output(Path("paper.pdf"), run, keep_raw=True)
             self.assertEqual((run / "paper.raw.md").read_text(), original)
-            delivered = (run / "paper.md").read_text().strip()
+            delivered = (run / "paper.md").read_text().removeprefix(OT1_DELIVERED).strip()
             self.assertTrue(delivered.startswith("![Martínez]("))
             destination = unquote(delivered.split("](", 1)[1][:-1])
             self.assertEqual((run / destination).read_bytes(), asset.read_bytes())
 
     def test_link_syntax_inside_math_and_stray_brackets_do_not_hide_prose(self):
-        source = "The function $f([a](x)) = 2 x$ occurs before the stray ](Mart´inez).\n"
-        self.assertEqual(process(source)[0], source.replace("2 x", "2x").replace("Mart´inez", "Martínez"))
+        source = OT1_SOURCE + "The function $f([a](x)) = 2 x$ occurs before the stray ](Mart´inez).\n"
+        self.assertEqual(process(source)[0], source.replace("2 x", "2x").replace("Mart´inez", "Martínez")
+                         .replace("Fran¸cois", "François"))
 
     def test_matching_link_headers_require_occurrence_evidence_before_removal(self):
         header = "[Laboratory](Mart´inez)"

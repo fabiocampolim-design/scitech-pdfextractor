@@ -20,10 +20,14 @@ governed by its own terms:
 - MinerU (opendatalab/MinerU) -- "MinerU Open Source License", based on
   Apache-2.0 with additional conditions; its layout, formula, OCR and table
   models (opendatalab/PDF-Extract-Kit-1.0) are downloaded from Hugging Face or
-  ModelScope on first run under the terms published with them.
+  ModelScope under their published terms (pre-provisioned by the offline recipe,
+  or downloaded on demand by MinerU). MinerU requires a separate commercial
+  licence above its consolidated MAU/revenue thresholds, prominent attribution
+  for online services, and provides for automatic termination on noncompliance.
+  See https://github.com/opendatalab/MinerU/blob/master/LICENSE.md for its terms.
 - PyMuPDF and pymupdf4llm (Artifex) -- AGPL-3.0 (or a commercial licence from
   Artifex), used through their public Python API for the --quick mode and the
-  round-trip tools.
+  round-trip tools, book slicing and the local reader.
 - Marker (datalab-to/marker), an optional registered engine and a dependency
   of docs/experiments/ensemble -- code Apache-2.0; its Surya model weights carry a
   modified AI Pubs Open RAIL-M licence (free for research, personal use and
@@ -35,7 +39,8 @@ governed by its own terms:
   code and separately downloaded models retain their upstream licences.
 
 The local reader redistributes JavaScript, CSS and font files from
-markdown-it, markdown-it-texmath, KaTeX and DOMPurify. Their complete
+markdown-it, markdown-it-texmath, KaTeX, DOMPurify, Source Sans 3 and STIX Two.
+Their complete
 copyright and licence notices are retained in review_ui/vendor/LICENSES.txt.
 
 This project is independent and is not affiliated with, endorsed by or

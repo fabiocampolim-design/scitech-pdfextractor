@@ -5,7 +5,6 @@ import filecmp
 import html
 import os
 from pathlib import Path
-import re
 import shutil
 from urllib.parse import quote, unquote, urlsplit, urlunsplit
 
@@ -23,7 +22,7 @@ def image_urls(text, relocate):
             return original
         if not uri.path or uri.scheme or uri.netloc or uri.path.startswith("/"):
             return original
-        path = Path(unquote(re.sub(r"\\([()])", r"\1", uri.path)))
+        path = Path(os.path.normpath(unquote(uri.path)))
         moved = relocate(path)
         if moved == path:
             return original

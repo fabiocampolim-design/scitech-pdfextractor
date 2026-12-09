@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import argparse
 import difflib
+import html
 import json
 import re
 import sys
@@ -44,7 +45,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from latexnorm import canonical, similarity as latex_similarity  # noqa: E402
-from postprocess import SPANS  # noqa: E402
+from postprocess import SPANS, markdown_spans  # noqa: E402
 from score import html_table_grid, pipe_table_grid, pipe_table_header  # noqa: E402
 
 THRESHOLDS = {"heading": 0.9, "para": 0.9, "display": 0.95, "table": 0.9, "extra": 0.9}
@@ -110,22 +111,49 @@ def _math_plain(latex: str) -> str:
     return s
 
 
-def _plain(s: str, math: str = "placeholder") -> str:
+def _visible(text):
+    """Normalize printed typography, excluding hidden HTML attributes."""
+    text = re.sub(r"<(sup|sub)\b[^>]*>\s*(.*?)\s*</\1>",
+                  lambda m: ("^{" if m[1].lower() == "sup" else "_{") + m[2] + "}", text, flags=re.I)
+    text = re.sub(r"</?(?:span|a|u|b|i|em|strong|small|mark|s|del|ins|br)(?:\s[^<>]*|\s*/?)>", "", text, flags=re.I)
+    text = html.unescape(text)
+    # Expand presentation ligatures and the micro sign only. Mathematical
+    # alphabets and superscript digits carry scientific meaning.
+    text = "".join(unicodedata.normalize("NFKC", c) if "\ufb00" <= c <= "\ufb06" or c == "µ" else c for c in text)
+    text = unicodedata.normalize("NFC", text)
+    text = re.sub(r"(?<=\d)[–−](?=\d)", "-", text)
+    return text
+
+
+def _inline_math(text):
+    return [m for m in markdown_spans(text) if m.lastgroup == "inline"]
+
+
+def _replace_inline(text, replacement):
+    parts, pos = [], 0
+    for match in _inline_math(text):
+        parts.extend((text[pos:match.start()], replacement(match[0][1:-1])))
+        pos = match.end()
+    parts.append(text[pos:])
+    return "".join(parts)
+
+
+def _plain(s: str, math: str = "placeholder", fold_case: bool = True) -> str:
     """Text with inline math reduced to a placeholder (or flattened with
     math="plain"), markdown emphasis dropped, whitespace collapsed, lower
     case. An engine that writes a formula as plain letters (E0 + iΓ) and
     one that writes LaTeX ($E_0 + i\\Gamma$) then compare on their prose,
     not on their notation."""
-    s = unicodedata.normalize("NFC", s)
+    s = _visible(s)
     s = re.sub(r"\b(\w+)n['’ʼ‘]t\b", lambda m: {"wo": "will", "sha": "shall", "ca": "can"}.get(m[1].lower(), m[1]) + " not", s, flags=re.I)
     s = re.sub(r"\bcannot\b", "can not", s, flags=re.I)
     if math == "plain":
-        s = INLINE_RE.sub(lambda m: " " + _math_plain(m.group(1)) + " ", s)
+        s = _replace_inline(s, lambda body: " " + _math_plain(body) + " ")
     else:
-        s = INLINE_RE.sub(" " + MATH_TOKEN + " ", s)
+        s = _replace_inline(s, lambda body: " " + MATH_TOKEN + " ")
     s = re.sub(r"[*`]+", "", s)
-    s = re.sub(r"\s+", " ", s).strip().lower()
-    return s
+    s = re.sub(r"\s+", " ", s).strip()
+    return s.lower() if fold_case else s
 
 
 def _numeric_superscripts(text: str) -> str:
@@ -151,7 +179,13 @@ def _scientific_numbers(text: str) -> str:
 def _chars(s: str) -> str:
     """Alphanumeric characters only (Unicode letters kept): tokenisation,
     spacing and punctuation differences between engines vanish."""
-    return re.sub(r"[\W_]+", "", _scientific_numbers(_plain(s, "plain")))
+    text = _scientific_numbers(_plain(s, "plain", fold_case=False))
+    # Short symbols, labels and mixed-case scientific names retain case.
+    # Ordinary long words can differ in title/small-cap presentation.
+    text = re.sub(r"[^\W\d_]+", lambda m: m[0] if len(m[0]) <= 4 or
+                  (not m[0].islower() and not m[0].isupper() and not m[0].istitle())
+                  else m[0].lower(), text)
+    return re.sub(r"[\W_]+", "", text)
 
 
 def _words_for_similarity(norm: str) -> list[str]:
@@ -162,10 +196,9 @@ def _words_for_similarity(norm: str) -> list[str]:
 
 def _surface(text: str) -> str:
     """Flatten inline typography while retaining case, operators and units."""
-    text = re.sub(r"<(sup|sub)>\s*(.*?)\s*</\1>",
-                  lambda m: ("^{" if m[1].lower() == "sup" else "_{") + m[2] + "}", text, flags=re.I)
-    text = INLINE_RE.sub(lambda m: " " + _math_plain(m[1]) + " ", text)
-    text = _scientific_numbers(unicodedata.normalize("NFC", text))
+    text = _visible(text)
+    text = _replace_inline(text, lambda body: " " + _math_plain(body) + " ")
+    text = _scientific_numbers(text)
     return re.sub(r"[{}_^`]", " ", text).replace("−", "-")
 
 
@@ -242,7 +275,7 @@ def split_units(md: str) -> list[Unit]:
 
     def pipe_table_at(pos):
         line = lines[pos].strip()
-        return (line.startswith("|") and line.count("|") > 1) or (
+        return (line.startswith("|") and line.endswith("|") and line.count("|") > 1) or (
             pos + 1 < n and pipe_table_header(line, lines[pos + 1])
         )
 
@@ -576,7 +609,13 @@ def _formula_key(latex: str) -> tuple:
 
 
 def _inline_conflict(a: str, b: str) -> bool:
-    left, right = INLINE_RE.findall(a), INLINE_RE.findall(b)
+    if re.search(r"<(?:sup|sub)\b", a + b, re.I):
+        def roles(text):
+            return [(m[1], canonical(m[2] if m[2] is not None else m[3])) for m in re.finditer(
+                r"([_^])\s*(?:\{([^{}]*)\}|([\w+−-]))", _visible(text))]
+        if roles(a) != roles(b):
+            return True
+    left, right = ([m[0][1:-1] for m in _inline_math(text)] for text in (a, b))
     # A plain-text engine may have flattened an expression. When both mark
     # the same number of formulas, compare the expressions themselves.
     return bool(left) and len(left) == len(right) and any(
@@ -745,7 +784,7 @@ def compare(mds: dict[str, str], reference: str, blocks: list[dict] | None = Non
                 if o.kind in skip_kinds.get(k, set()):
                     continue
                 if o.kind in ("display", "table") or (o.kind != "image" and o.words
-                                                       and seen.get(o.norm, 0) < 2 and not reference_has(o)):
+                                                       and len(o.chars) > 1 and seen.get(o.norm, 0) < 2 and not reference_has(o)):
                     extras.append(Spot("extra", o.index, o.text, "extra", {k: o.text}, {}, [], [], k))
                 continue
             for ri in g.ref:
