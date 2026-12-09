@@ -71,6 +71,13 @@ and diff checks also passed. The independent integration review rechecked its
 three additional findings and found no remaining actionable correctness defects.
 [Verification record and fixture fingerprints](validation/2026-12-08-second-review.json)
 
+For release 0.11.1 on 9 December, the complete 20-case Linux CPU matrix was
+rerun with MinerU, Quick, Docling and Marker. All delivery checks passed:
+19 successful drafts and the expected empty Quick scan. The 611-test Python
+suite and 37 browser tests also passed again. [Fresh release validation](validation/2026-12-09-release-0.11.1.json)
+records the actual scientific measurements, including Marker's 5/6 scanned
+exact-key count caused by a TeX spacing difference.
+
 The first integration run found ten obsolete acute-accent expectations in three
 cleanup tests. Those tests now supply explicit OT1 evidence while retaining the
 same URL, raw-image and math-boundary assertions. Class tests separately require

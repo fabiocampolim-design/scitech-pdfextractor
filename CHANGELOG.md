@@ -19,6 +19,9 @@ text cleanup, complete process cleanup and verified source-local review inputs.
   package local reference images, and correct keyboard shortcuts across layouts.
 - Remove compiler work after checks, bound process counts, suppress title-page
   numbering, and strengthen CI, fixture/document guards and setup guidance.
+- Verify all 20 Linux CPU engine/input cases with fresh MinerU, Quick, Docling
+  and Marker runs: 19 drafts and the expected empty Quick scan. Preserve actual
+  scientific measurements and fingerprints in the dated release record.
 
 ## [0.11.0] - 2026-12-08
 

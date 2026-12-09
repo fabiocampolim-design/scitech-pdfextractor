@@ -7,8 +7,13 @@ The repaired run passed the delivery checks for all 20 cases.
 
 A fresh rerun on 8 December 2026 used the packaged Marker service launcher
 and durable model/server copies. All 20 delivery checks passed again: 19 drafts
-and the expected empty Quick scan. The scientific measurements in the table
-below were reproduced. [Sanitized generated-fixture results](validation/2026-12-08-review-fixes.json)
+and the expected empty Quick scan. [Dated generated-fixture results](validation/2026-12-08-review-fixes.json)
+
+The 0.11.1 release candidate was rerun on 9 December 2026 with fresh inputs and
+run directories for all four engines. All 20 delivery checks passed: 19 drafts
+and the expected empty Quick scan. The table below records this latest run;
+[measurements, versions and artifact fingerprints](validation/2026-12-09-release-0.11.1.json)
+include all cases. The tested code remained unchanged during the matrix.
 
 ## What the engines recovered
 
@@ -17,7 +22,7 @@ below were reproduced. [Sanitized generated-fixture results](validation/2026-12-
 | MinerU 3.4.5, pipeline | 4 / 4 | 12/12 · 16/16 · 16/16 | 1, 2, 3 | 1123 × 606 image and caption |
 | Quick, PyMuPDF4LLM 1.28.2 | 0 / empty scan | 12/12 · 16/16 · 10/16 | 1, 3, 2 | Axis and legend text, caption |
 | Docling 2.120.1, accurate tables, formula enrichment off | 0 / 0 | 2/12 · 16/16 · 16/16 | 3, 1, 2 | Embedded 803 × 430 image and caption |
-| Marker 2.0.0, fast mode with local CPU inference | 6 / 6 | 0/12 · 16/16 · 1/16 | 1, 2, 3 | 1178 × 632 image, caption missing |
+| Marker 2.0.0, fast mode with local CPU inference | 6 / 5 | 0/12 · 16/16 · 1/16 | 1, 2, 3 | 1178 × 632 image, caption missing |
 
 Equation counts measure agreement with the reference LaTeX under the project's
 canonicalizer, after separating a trailing printed equation number. They cover
@@ -27,6 +32,12 @@ row and column, preserving case and signs. Marker's extra caption row shifted
 the entire notation table down one row. All 12 notation cells match once that
 single row is set aside. Its merged table still combines two measurement
 columns.
+
+Marker's scanned equation (2) retains both vector rows and ket delimiters.
+Its explicit `\ ` spacing produces a different canonical key from the
+reference's `\;\;`, giving five exact keys on this scan. Exact-key counts
+therefore depend on normalization and remain review aids. The literal engine
+reading is retained.
 
 Visual inspection of the three delivered plot images confirmed the axis units,
 legend, marker shapes and crossing at 2 s and 0 mA. None of the four drafts
